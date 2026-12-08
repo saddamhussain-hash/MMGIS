@@ -1,0 +1,303 @@
+{
+ "msv": {
+  "mission": "NexSat",
+  "missionFolderName": "NexSat",
+  "site": "Earth",
+  "masterdb": false,
+  "view": [
+   22.5,
+   79,
+   5
+  ],
+  "radius": {
+   "major": "6378137",
+   "minor": "6356752"
+  },
+  "mapscale": "5"
+ },
+ "projection": {
+  "custom": false,
+  "epsg": "EPSG:3857",
+  "proj": "+proj=merc +a=6378137 +b=6378137 +lat_ts=0.0 +lon_0=0.0 +x_0=0.0 +y_0=0 +k=1.0 +units=m +nadgrids=@null +wktext +no_defs",
+  "globeproj": "webmercator",
+  "xmlpath": "",
+  "bounds": [
+   "",
+   "",
+   "",
+   ""
+  ],
+  "origin": [
+   "",
+   ""
+  ],
+  "reszoomlevel": "",
+  "resunitsperpixel": ""
+ },
+ "look": {
+  "pagename": "NexSat Desktop",
+  "missionname": "NexSat Desktop",
+  "missionsubtitle": "Satellite data viewer",
+  "minimalist": false,
+  "topbar": true,
+  "toolbar": true,
+  "scalebar": true,
+  "noscalebar": false,
+  "coordinates": true,
+  "zoomcontrol": false,
+  "graticule": false,
+  "miscellaneous": true,
+  "timestamp": false,
+  "radiusdivs": false,
+  "bodycolor": "",
+  "topbarcolor": "",
+  "toolbarcolor": "",
+  "mapcolor": "",
+  "swap": true,
+  "copylink": false,
+  "screenshot": true,
+  "fullscreen": true,
+  "help": false,
+  "showAttributionsOnMap": true,
+  "logourl": "",
+  "helpurl": "",
+  "aboutModalContent": "NexSat Desktop. Map framework: MMGIS by NASA-AMMOS, Apache License 2.0."
+ },
+ "coordinates": {
+  "coordll": true,
+  "coorden": false,
+  "coordelev": false,
+  "coordelevurl": ""
+ },
+ "time": {
+  "enabled": false,
+  "visible": false,
+  "initiallyOpen": false,
+  "startInPointMode": false,
+  "format": "%Y-%m-%dT%H:%M:%SZ",
+  "initialstart": "2024-01-01T00:00:00Z",
+  "initialend": "2024-01-20T00:00:00Z",
+  "loop": false,
+  "loopDelay": 0,
+  "step": 86400,
+  "relativeto": null
+ },
+ "panels": {
+  "viewer": false,
+  "map": true,
+  "globe": false,
+  "defaultWidths": {
+   "viewer": 0,
+   "map": 100,
+   "globe": 0
+  }
+ },
+ "panelSettings": {
+  "demFallbackPath": "",
+  "demFallbackFormat": null,
+  "demFallbackType": null,
+  "globeRenderer": "cesium"
+ },
+ "variables": {},
+ "components": [],
+ "layers": [
+  {
+   "name": "Reference",
+   "uuid": "6e780000-0000-4000-8000-000000000002",
+   "type": "header",
+   "expanded": true,
+   "description": "",
+   "sublayers": [
+    {
+     "name": "Country borders (offline)",
+     "type": "vector",
+     "url": "Layers/countries.geojson",
+     "initialOpacity": 1,
+     "visibility": true,
+     "style": {
+      "className": "polygonsbasic",
+      "strokeColor": "#006600",
+      "strokeWeight": 2,
+      "fillColor": "#000000",
+      "fillOpacity": 0,
+      "color": "#e2e8f0",
+      "weight": 1,
+      "opacity": 0.7
+     },
+     "description": "Natural Earth 1:110m admin-0 countries (public domain). Works without internet.",
+     "demparser": "",
+     "controlled": false,
+     "uuid": "6e780000-0000-4000-8000-000000000001"
+    }
+   ]
+  },
+  {
+   "name": "Basemaps (online)",
+   "uuid": "6e780000-0000-4000-8000-000000000003",
+   "type": "header",
+   "expanded": true,
+   "description": "Need internet.",
+   "sublayers": [
+    {
+     "name": "Esri World Imagery",
+     "uuid": "6e780000-0000-4000-8000-000000000004",
+     "type": "tile",
+     "visibility": true,
+     "sourceType": "url",
+     "url": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+     "tileformat": "wmts",
+     "controlled": false,
+     "initialOpacity": 1,
+     "minZoom": 0,
+     "maxNativeZoom": 18,
+     "maxZoom": 22,
+     "demparser": "",
+     "throughTileServer": false,
+     "cogResampling": "nearest",
+     "cogExpressionEditable": false,
+     "cogTransform": false,
+     "cogColormap": "Accent",
+     "style": {
+      "brightness": 1,
+      "contrast": 1,
+      "saturation": 1,
+      "blend": "none"
+     },
+     "time": {
+      "enabled": false,
+      "type": "requery",
+      "compositeTile": false,
+      "refreshIntervalEnabled": false
+     },
+     "variables": {
+      "legendOrientation": "vertical"
+     },
+     "description": "",
+     "attribution": "Esri, Maxar, Earthstar Geographics, and the GIS User Community"
+    },
+    {
+     "name": "Esri World Topographic",
+     "uuid": "6e780000-0000-4000-8000-000000000005",
+     "type": "tile",
+     "visibility": false,
+     "sourceType": "url",
+     "url": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
+     "tileformat": "wmts",
+     "controlled": false,
+     "initialOpacity": 1,
+     "minZoom": 0,
+     "maxNativeZoom": 18,
+     "maxZoom": 22,
+     "demparser": "",
+     "throughTileServer": false,
+     "cogResampling": "nearest",
+     "cogExpressionEditable": false,
+     "cogTransform": false,
+     "cogColormap": "Accent",
+     "style": {
+      "brightness": 1,
+      "contrast": 1,
+      "saturation": 1,
+      "blend": "none"
+     },
+     "time": {
+      "enabled": false,
+      "type": "requery",
+      "compositeTile": false,
+      "refreshIntervalEnabled": false
+     },
+     "variables": {
+      "legendOrientation": "vertical"
+     },
+     "description": "",
+     "attribution": "Esri and contributors"
+    },
+    {
+     "name": "Esri Light Gray",
+     "uuid": "6e780000-0000-4000-8000-000000000006",
+     "type": "tile",
+     "visibility": false,
+     "sourceType": "url",
+     "url": "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+     "tileformat": "wmts",
+     "controlled": false,
+     "initialOpacity": 1,
+     "minZoom": 0,
+     "maxNativeZoom": 16,
+     "maxZoom": 22,
+     "demparser": "",
+     "throughTileServer": false,
+     "cogResampling": "nearest",
+     "cogExpressionEditable": false,
+     "cogTransform": false,
+     "cogColormap": "Accent",
+     "style": {
+      "brightness": 1,
+      "contrast": 1,
+      "saturation": 1,
+      "blend": "none"
+     },
+     "time": {
+      "enabled": false,
+      "type": "requery",
+      "compositeTile": false,
+      "refreshIntervalEnabled": false
+     },
+     "variables": {
+      "legendOrientation": "vertical"
+     },
+     "description": "",
+     "attribution": "Esri, HERE, Garmin, OpenStreetMap contributors"
+    }
+   ]
+  }
+ ],
+ "tools": [
+  {
+   "name": "Layers",
+   "icon": "layers",
+   "js": "LayersTool",
+   "variables": {
+    "expanded": true
+   }
+  },
+  {
+   "name": "Legend",
+   "icon": "map-legend",
+   "js": "LegendTool",
+   "separatedTool": true,
+   "variables": {
+    "displayOnStart": false,
+    "showHeadersInLegend": false
+   }
+  },
+  {
+   "name": "Info",
+   "icon": "information-variant",
+   "js": "InfoTool",
+   "variables": {
+    "sortAlphabetically": true
+   }
+  },
+  {
+   "name": "Measure",
+   "icon": "tape-measure",
+   "js": "MeasureTool",
+   "variables": {
+    "dem": "",
+    "layerDems": [],
+    "onlyShowDemIfLayerOn": false,
+    "defaultMode": "continuous"
+   }
+  },
+  {
+   "name": "Identifier",
+   "icon": "map-marker",
+   "js": "IdentifierTool",
+   "separatedTool": true,
+   "variables": {
+    "layers": []
+   }
+  }
+ ]
+}

@@ -1,0 +1,5 @@
+id,name,lat,lon,note
+P1,Sample point 1,24.461653,74.857465,"SAMPLE - synthetic test data for NexSat Desktop, not a real analysis"
+P2,Sample point 2,24.480015,74.874158,"SAMPLE - synthetic test data for NexSat Desktop, not a real analysis"
+P3,Sample point 3,24.456645,74.885010,"SAMPLE - synthetic test data for NexSat Desktop, not a real analysis"
+P4,Sample point 4,24.486692,74.864977,"SAMPLE - synthetic test data for NexSat Desktop, not a real analysis"

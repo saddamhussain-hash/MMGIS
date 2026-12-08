@@ -1,0 +1,75 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Sample field A",
+    "note": "SAMPLE - synthetic test data for NexSat Desktop, not a real analysis",
+    "area_ha_estimate": null
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       74.86163805910414,
+       24.461652613625066
+      ],
+      [
+       74.86998501185121,
+       24.461652613625066
+      ],
+      [
+       74.86998501185121,
+       24.46999906238081
+      ],
+      [
+       74.86163805910414,
+       24.46999906238081
+      ],
+      [
+       74.86163805910414,
+       24.461652613625066
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Sample field B",
+    "note": "SAMPLE - synthetic test data for NexSat Desktop, not a real analysis",
+    "area_ha_estimate": null
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       74.87276732943357,
+       24.47278121196606
+      ],
+      [
+       74.88250544097183,
+       24.47278121196606
+      ],
+      [
+       74.88250544097183,
+       24.481684090638854
+      ],
+      [
+       74.87276732943357,
+       24.481684090638854
+      ],
+      [
+       74.87276732943357,
+       24.47278121196606
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}

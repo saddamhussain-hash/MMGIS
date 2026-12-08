@@ -1,0 +1,88 @@
+{
+  "name": "nexsat-desktop",
+  "productName": "NexSat Desktop",
+  "version": "0.1.0",
+  "description": "NexSat Desktop: view and analyse satellite GeoTIFFs, STAC catalogues and NexSat reports. Map framework: NASA-AMMOS MMGIS (Apache 2.0).",
+  "author": "RurTech",
+  "license": "Apache-2.0",
+  "main": "app/main.js",
+  "private": true,
+  "scripts": {
+    "build:mmgis": "node scripts/build-mmgis.js",
+    "build:ext": "node scripts/copy-vendor.js",
+    "start": "electron .",
+    "smoke": "electron . --smoke-test",
+    "dist": "node scripts/copy-vendor.js && electron-builder --win nsis --x64"
+  },
+  "build": {
+    "appId": "ai.rurtech.nexsat.desktop",
+    "productName": "NexSat Desktop",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build-res"
+    },
+    "files": [
+      "app/**/*",
+      "!app/**/*.map"
+    ],
+    "extraResources": [
+      {
+        "from": "LICENSE",
+        "to": "LICENSE.txt"
+      },
+      {
+        "from": "NOTICE",
+        "to": "NOTICE.txt"
+      }
+    ],
+    "asar": true,
+    "fileAssociations": [
+      {
+        "ext": [
+          "tif",
+          "tiff"
+        ],
+        "name": "GeoTIFF",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "geojson"
+        ],
+        "name": "GeoJSON",
+        "role": "Viewer"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build-res/icon.ico",
+      "signAndEditExecutable": true
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "NexSat Desktop",
+      "license": "LICENSE",
+      "artifactName": "NexSat-Desktop-Setup-${version}.exe"
+    }
+  },
+  "devDependencies": {
+    "@tmcw/togeojson": "^7.1.4",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "geotiff": "^3.0.5",
+    "papaparse": "^5.7.1",
+    "proj4": "^2.23.0",
+    "proj4js-definitions": "^0.1.0"
+  }
+}

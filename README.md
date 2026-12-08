@@ -1,3 +1,7 @@
+> **NexSat Desktop branch.** This fork adds [`desktop/`](desktop/README.md): a Windows desktop app (Electron) that runs
+> the unmodified MMGIS front end in single-mission mode for local GeoTIFFs, STAC catalogues and NexSat reports.
+> Not affiliated with or endorsed by NASA or JPL. Everything outside `desktop/` is upstream MMGIS (Apache 2.0).
+
 <hr>
 <div align="center">
   <h1 align="center">

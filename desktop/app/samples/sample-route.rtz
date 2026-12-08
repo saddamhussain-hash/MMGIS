@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<route xmlns="http://www.cirm.org/RTZ/1/0" version="1.0">
+  <routeInfo routeName="SAMPLE route (synthetic test data)"/>
+  <waypoints>
+    <waypoint id="1" name="Start"><position lat="18.90" lon="72.80"/></waypoint>
+    <waypoint id="2" name="Turn 1"><position lat="17.50" lon="72.00"/><leg geometryType="Loxodrome"/></waypoint>
+    <waypoint id="3" name="Turn 2"><position lat="15.40" lon="73.20"/><leg geometryType="Loxodrome"/></waypoint>
+    <waypoint id="4" name="End"><position lat="14.80" lon="74.05"/><leg geometryType="Loxodrome"/></waypoint>
+  </waypoints>
+</route>
