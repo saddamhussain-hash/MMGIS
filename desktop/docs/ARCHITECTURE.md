@@ -72,3 +72,24 @@ missions), so the app now opens that site and adds the NexSat panel to it, inste
   why. The bundled copy stays in the installer for this and for offline work.
 - **Known limit.** Opening MMGIS's Globe split while the panel is open places the globe behind the panel; close the
   panel (Ctrl+B) to use the globe.
+
+## Link to the NexSat server and GPU (since 0.3.0)
+
+The heavy work (Segment Anything, 5 m enhancement, radar ship detection, plume retrievals, mosaics, the agent) runs on
+the NexSat server and its GPU; the desktop app is a client of the same API the web platform uses.
+
+- **Sign-in.** Most of those endpoints require `Authorization: Bearer <Cognito ID token>`; the access key alone only
+  covers search, tiles, clips and field analysis. `app/auth.js` signs in against the same Cognito user pool as the web
+  platform (public client id, `USER_PASSWORD_AUTH`), keeps the ID token in memory, refreshes it, and stores only the
+  refresh token, encrypted with DPAPI. After sign-in it calls `/api/me` and adopts the user's personal access key.
+- **Where the token lives.** Only in the main process. The local server adds the bearer header and `?key=` to
+  `/nexsat-api/*` requests, and sends the token only to the NexSat host (never to a redirect target). The page, including
+  the hosted MMGIS page, never sees the password, token or key. NexSat API calls get a 10 minute timeout.
+- **Results on the map.** The server returns pictures with four lon/lat corners of a UTM grid. `tools.js` resamples each
+  picture onto a north-up Web Mercator canvas (affine from three corners) so it is not skewed, then adds it as a layer.
+  Result GeoTIFFs are downloaded through the app and opened in the Raster tab.
+- **Honesty rules.** Tool output is only what the server returned; errors show the server's message or "unavailable".
+  Areas, counts and emission rates are labelled as estimates.
+- **Not in the desktop app yet.** Mine atlas and environment checks, sea routes and the ocean forecast layers, NISAR,
+  live layers (earthquakes, fires, flights, ships), high-resolution ordering, saved areas and sign-up / password reset.
+  The agent says so when it proposes one of these.

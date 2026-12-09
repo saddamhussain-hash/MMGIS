@@ -59,6 +59,7 @@ const ext = `
 <script src="nexsat/ext/raster.js"></script>
 <script src="nexsat/ext/stac.js"></script>
 <script src="nexsat/ext/vector.js"></script>
+<script src="nexsat/ext/tools.js"></script>
 <script src="nexsat/ext/smoke.js"></script>
 `;
 const page = html.replace("</body>", ext + "</body>");

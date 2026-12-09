@@ -10,13 +10,14 @@ const path = require("path");
 const https = require("https");
 const log = require("./log");
 const { createServer, NEXSAT_BASE } = require("./server");
+const authModule = require("./auth");
 
 const APP_DIR = __dirname;
 const HOSTED_URL = process.env.NEXSAT_MMGIS_URL || "https://mmgis.rurtech.ai/?mission=Reference-Mission";
 const HOSTED_ORIGIN = new URL(HOSTED_URL).origin;
 const CHANNEL = "nexsat://app/"; // how the hosted page reaches the local server (see registerChannel)
 const PANEL_FILES = ["vendor/geotiff.js", "vendor/proj4.js", "vendor/epsg.js", "vendor/papaparse.min.js", "vendor/togeojson.umd.js",
-  "core.js", "raster.js", "stac.js", "vector.js", "smoke.js"];
+  "core.js", "raster.js", "stac.js", "vector.js", "tools.js", "smoke.js"];
 const OPENABLE = ["tif", "tiff", "geojson", "json", "csv", "gpx", "kml", "rtz", "pdf"];
 
 let mainWin = null;
@@ -24,6 +25,7 @@ let server = null;
 let port = 0;
 let accessKey = "";
 let account = null;
+let auth = null; // NexSat account sign-in (Cognito); needed for the GPU tools, the agent and other signed-in analyses
 const pendingFiles = [];
 let settings = { map: "hosted" }; // "hosted" (mmgis.rurtech.ai) or "offline" (bundled MMGIS)
 let pageBase = "/";               // prefix for local URLs handed to the page: "/" offline, CHANNEL when hosted
@@ -52,9 +54,9 @@ function saveKey(k) {
   fs.writeFileSync(keyFile(), safeStorage.encryptString(k));
 }
 
-function getJson(url) {
+function getJson(url, headers = {}) {
   return new Promise((resolve) => {
-    const req = https.get(url, { headers: { "User-Agent": "NexSat-Desktop/0.1" }, timeout: 20000 }, (r) => {
+    const req = https.get(url, { headers: { "User-Agent": "NexSat-Desktop/0.1", ...headers }, timeout: 20000 }, (r) => {
       const chunks = [];
       r.on("data", (c) => chunks.push(c));
       r.on("end", () => {
@@ -78,9 +80,28 @@ async function checkKey(k) {
 }
 
 function keyStatus() {
-  if (!accessKey) return { signedIn: false };
+  const user = auth ? auth.user() : null;
+  if (!accessKey) return { signedIn: false, user };
   const a = account || {};
-  return { signedIn: true, masked: log.mask(accessKey), plan: a.plan_name || a.plan || null, verified: !!account };
+  return { signedIn: true, masked: log.mask(accessKey), plan: a.plan_name || a.plan || null, verified: !!account, user, usage: a.usage || null };
+}
+
+// After an account sign-in the server hands back the user's personal access key (GET /api/me), so tiles and downloads
+// are tied to the same person and nothing has to be pasted.
+async function adoptAccount() {
+  const bearer = await auth.bearer();
+  if (!bearer) return { ok: false, reason: "Not signed in." };
+  const me = await getJson(new URL("api/me", NEXSAT_BASE).toString(), { Authorization: "Bearer " + bearer });
+  if (me.status !== 200 || !me.body || !me.body.key) {
+    return { ok: false, unavailable: true, reason: "Signed in, but NexSat is unavailable right now" + (me.status ? ` (HTTP ${me.status})` : "") + ". Server tools will work once it answers." };
+  }
+  if (accessKey && accessKey !== me.body.key) log.removeSecret(accessKey);
+  accessKey = me.body.key;
+  log.addSecret(accessKey);
+  try { saveKey(accessKey); } catch (e) { log.warn("key kept for this session only:", e.message); }
+  const r = await checkKey(accessKey);
+  account = r.ok ? r.account : { plan_name: me.body.plan_name, plan: me.body.plan };
+  return { ok: true };
 }
 
 // ------------------------------------------------------------------------------------------------ settings
@@ -208,7 +229,7 @@ function buildMenu() {
       { label: "Open...", accelerator: "CmdOrCtrl+O", click: () => send("menu", "open") },
       { label: "Open sample GeoTIFF", click: () => send("menu", "sample") },
       { type: "separator" },
-      { label: "Sign in with NexSat access key...", click: () => send("menu", "signin") },
+      { label: "Sign in to NexSat...", click: () => send("menu", "signin") },
       { label: "Sign out", click: () => send("menu", "signout") },
       { type: "separator" },
       { role: "quit", label: "Exit" },
@@ -305,7 +326,17 @@ ipcMain.handle("key:set", async (_e, k) => {
   return { ok: true, verified: r.ok, stored, note, status: keyStatus(), reason: r.unavailable ? r.reason : null };
 });
 
-ipcMain.handle("key:clear", () => {
+ipcMain.handle("account:login", async (_e, { email, password }) => {
+  if (!email || !password) return { ok: false, reason: "Enter your email and password." };
+  try { await auth.login(email, password); }
+  catch (e) { log.info("account sign-in refused:", e.code || "error"); return { ok: false, reason: e.message }; }
+  const r = await adoptAccount();
+  log.info("account signed in", r.ok ? "and access key received" : "(access key not received yet)");
+  return { ok: true, status: keyStatus(), note: r.ok ? null : r.reason };
+});
+
+ipcMain.handle("key:clear", async () => {
+  if (auth) await auth.logout();
   log.removeSecret(accessKey);
   accessKey = ""; account = null;
   try { fs.unlinkSync(keyFile()); } catch { /* none */ }
@@ -366,7 +397,9 @@ if (!app.requestSingleInstanceLock()) {
       log.addSecret(accessKey);
       checkKey(accessKey).then((r) => { if (r.ok) account = r.account; send("key:changed", keyStatus()); });
     }
-    server = createServer({ appDir: APP_DIR, getKey: () => accessKey });
+    auth = authModule.create(path.join(app.getPath("userData"), "account.bin"));
+    auth.restore().then(async (s) => { if (s) { await adoptAccount(); send("key:changed", keyStatus()); } });
+    server = createServer({ appDir: APP_DIR, getKey: () => accessKey, getBearer: () => auth.bearer() });
     port = await server.listen();
     log.info(`NexSat Desktop ${app.getVersion()} started; local server on 127.0.0.1:${port}`);
     const args = process.argv.slice(app.isPackaged ? 1 : 2).filter((a) => !a.startsWith("-") && a !== "." && fs.existsSync(a));

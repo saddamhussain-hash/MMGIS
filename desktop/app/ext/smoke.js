@@ -106,6 +106,44 @@
         const r = await NX.fetchJson(NX.u("nexsat-api/api/collections"));
         return { collections: r.filter((c) => c.id !== "planet-skysat").map((c) => c.id) };
       });
+      await step("server link status", async () => {
+        NX.showTab("server");
+        await NX.server.refreshStatus();
+        const st = NX.server.status;
+        if (!st.health || !st.health.ok) throw new Error("NexSat server health check failed: " + JSON.stringify(st.health));
+        return { server: "connected", sam: st.sam && { model: st.sam.model, weights: st.sam.weights, loaded: st.sam.loaded, device: st.sam.device, error: st.sam._error },
+          ocean: st.ocean && (st.ocean._error || st.ocean.available), ships: st.ships && (st.ships._error || st.ships.live_ais) };
+      });
+      await shot("09-server-tools.png");
+      await step("server picture placed by its four corners", async () => {
+        const c = document.createElement("canvas"); c.width = 40; c.height = 20;
+        const g = c.getContext("2d"); g.fillStyle = "#e11d48"; g.fillRect(0, 0, 40, 20);
+        const corners = [[74.86, 24.48], [74.88, 24.481], [74.881, 24.47], [74.861, 24.469]]; // slightly rotated, as a UTM grid is
+        const it = await NX.server._quadOverlay(c.toDataURL(), corners, "self test overlay", { fit: false });
+        const b = it.layer.getBounds();
+        const ok = Math.abs(b.getWest() - 74.86) < 1e-6 && Math.abs(b.getEast() - 74.881) < 1e-6 && Math.abs(b.getNorth() - 24.481) < 1e-5 && Math.abs(b.getSouth() - 24.469) < 1e-5;
+        NX.files.removeLayer(it.layer);
+        if (!ok) throw new Error("overlay bounds are wrong: " + b.toBBoxString());
+        return { bounds: b.toBBoxString() };
+      });
+      await step("account: wrong sign-in is refused", async () => {
+        const before = await D.keyStatus();
+        const r = await D.login("selftest@nexsat-desktop.invalid", "Not-a-real-password-0");
+        const after = await D.keyStatus();
+        if (r.ok) throw new Error("a made-up account was accepted");
+        if (!!before.user !== !!after.user) throw new Error("a refused sign-in changed the signed-in state");
+        return { refused: true, reason: r.reason };
+      });
+      await step("server tools refuse when signed out", async () => {
+        if (NX.account && NX.account.user) return { skipped: "an account is signed in on this PC" };
+        let status = 0, detail = "";
+        try { await NX.fetchJson(NX.u("nexsat-api/api/sar/ships"), { method: "POST", body: JSON.stringify({ bbox: [74.86, 24.46, 74.88, 24.48] }) }); }
+        catch (e) { status = e.status || 0; detail = e.message; }
+        if (status !== 401) throw new Error("expected the server to ask for a login, got HTTP " + status + " " + detail);
+        return { status, detail };
+      });
+      NX.showTab("agent");
+      await shot("10-agent.png");
       out.finished = new Date().toISOString();
       out.ok = out.steps.every((s) => s.ok);
       await D.smoke.write("results.json", JSON.stringify(out, null, 2));

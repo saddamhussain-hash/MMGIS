@@ -81,14 +81,14 @@
   });
 
   // ---------------------------------------------------------------------------------------------- the panel
-  const TABS = [["files", "Files"], ["raster", "Raster"], ["stac", "Catalogue"], ["reports", "Reports"]];
+  const TABS = [["files", "Files"], ["raster", "Raster"], ["stac", "Catalogue"], ["server", "Tools"], ["agent", "Agent"], ["reports", "Reports"]];
 
   function buildShell() {
     const shell = NX.el(`<div id="nx-root">
       <button id="nx-toggle" title="NexSat panel (Ctrl+B)">NexSat</button>
       <aside id="nx-panel" class="open">
         <header id="nx-head">
-          <div class="nx-brand"><span class="nx-logo"></span><div><b>NexSat Desktop</b><small>Satellite data viewer</small></div></div>
+          <div class="nx-brand"><span class="nx-logo"></span><div><b>NexSat Desktop</b><small>Satellite data and NexSat server tools</small></div></div>
           <button id="nx-account" class="nx-chip" title="NexSat access key">Sign in</button>
         </header>
         <nav id="nx-tabs">${TABS.map(([k, l]) => `<button data-tab="${k}">${l}</button>`).join("")}</nav>
@@ -185,35 +185,58 @@
     NX.account = st || { signedIn: false };
     const b = NX.$("#nx-account");
     if (!b) return;
-    if (st && st.signedIn) { b.textContent = "Key " + st.masked + (st.plan ? " - " + st.plan : ""); b.classList.add("nx-on"); }
+    const u = st && st.user;
+    if (u) { b.textContent = (u.name || u.email || "Account") + (st.plan ? " - " + st.plan : ""); b.classList.add("nx-on"); }
+    else if (st && st.signedIn) { b.textContent = "Key " + st.masked + (st.plan ? " - " + st.plan : ""); b.classList.add("nx-on"); }
     else { b.textContent = "Sign in"; b.classList.remove("nx-on"); }
+    b.title = u ? "Signed in to NexSat as " + u.email : st && st.signedIn ? "Access key only: sign in with your account to use the server tools" : "Sign in to NexSat";
     if (NX.stac && NX.stac.onAccount) NX.stac.onAccount();
+    if (NX.server && NX.server.onAccount) NX.server.onAccount();
   };
-
   NX.accountDialog = async () => {
     const st = D ? await D.keyStatus() : { signedIn: false };
-    if (st.signedIn) {
-      const i = await NX.modal("NexSat access key",
-        `<p>Signed in with key <b>${NX.esc(st.masked)}</b>${st.plan ? `, plan <b>${NX.esc(st.plan)}</b>` : ""}.</p>
-         ${st.verified ? "" : "<p class='nx-warn'>The key has not been checked yet because NexSat was unavailable. It is checked again on the next start.</p>"}
-         <p class="nx-muted">The key is stored encrypted for this Windows user (DPAPI) and is never written to logs.</p>`,
+    if (st.signedIn || st.user) {
+      const u = st.user;
+      const i = await NX.modal("NexSat account",
+        `${u ? `<p>Signed in as <b>${NX.esc(u.name || u.email)}</b>${u.name ? ` (${NX.esc(u.email)})` : ""}.</p>` : "<p>Signed in with an access key only. The server tools (outlines, agent, ships, gas) need your NexSat account: sign out, then sign in with email and password.</p>"}
+         ${st.signedIn ? `<p>Access key <b>${NX.esc(st.masked)}</b>${st.plan ? `, plan <b>${NX.esc(st.plan)}</b>` : ""}.</p>` : "<p class='nx-warn'>NexSat has not sent your access key yet because it was unavailable. It is asked for again on the next start.</p>"}
+         ${st.signedIn && !st.verified ? "<p class='nx-warn'>The key has not been checked yet because NexSat was unavailable.</p>" : ""}
+         <p class="nx-muted">Your sign-in and key are stored encrypted for this Windows user (DPAPI). Your password is never stored, and nothing secret is written to logs.</p>`,
         [{ label: "Sign out" }, { label: "Close", primary: true }]);
-      if (i === 0) { NX.renderAccount(await D.clearKey()); NX.toast("Signed out. The stored key was removed."); }
+      if (i === 0) { NX.renderAccount(await D.clearKey()); NX.toast("Signed out. The stored sign-in and key were removed."); }
       return;
     }
     await NX.modal("Sign in to NexSat",
-      `<p>Paste the access key shown in the NexSat platform (Account &gt; Access key).</p>
-       <input type="password" id="nx-key-input" class="nx-input" autocomplete="off" spellcheck="false" placeholder="Access key" />
-       <p class="nx-muted">The key is checked with NexSat, then stored encrypted for this Windows user. It is never shown in full or written to logs.</p>
+      `<p>Use the same email and password as on the NexSat web platform. This links the app to the NexSat server and its GPU tools.</p>
+       <input type="email" id="nx-login-email" class="nx-input" autocomplete="username" spellcheck="false" placeholder="Email" />
+       <input type="password" id="nx-login-pass" class="nx-input" autocomplete="current-password" placeholder="Password" style="margin-top:8px" />
+       <details style="margin-top:10px"><summary class="nx-muted">Use an access key instead (search, tiles and downloads only)</summary>
+         <input type="password" id="nx-key-input" class="nx-input" autocomplete="off" spellcheck="false" placeholder="Access key" style="margin-top:8px" />
+       </details>
+       <p class="nx-muted">Your password goes only to the NexSat sign-in service and is never stored. No account yet? Create one on the
+         <a href="#" data-ext="https://aibhoomi.rurtech.ai/nexsat/">NexSat web platform</a>.</p>
        <p id="nx-key-msg" class="nx-warn"></p>`,
       [{ label: "Cancel" }, {
         label: "Sign in", primary: true, onClick: async (m) => {
-          const v = NX.$("#nx-key-input", m).value;
-          NX.$("#nx-key-msg", m).textContent = "Checking the key with NexSat...";
-          const r = D ? await D.setKey(v) : { ok: false, reason: "Only available in the desktop app." };
-          if (!r.ok) { NX.$("#nx-key-msg", m).textContent = r.reason || "The key was not accepted."; return false; }
+          const msg = NX.$("#nx-key-msg", m);
+          const email = NX.$("#nx-login-email", m).value.trim(), pass = NX.$("#nx-login-pass", m).value, key = NX.$("#nx-key-input", m).value.trim();
+          if (!D) { msg.textContent = "Only available in the desktop app."; return false; }
+          if (email || pass) {
+            if (!email || !pass) { msg.textContent = "Enter both your email and your password."; return false; }
+            msg.textContent = "Signing in...";
+            const r = await D.login(email, pass);
+            NX.$("#nx-login-pass", m).value = "";
+            if (!r.ok) { msg.textContent = r.reason || "Sign-in was refused."; return false; }
+            NX.renderAccount(r.status);
+            NX.toast(r.note || "Signed in to NexSat. Server tools are ready.", r.note ? "warn" : "ok", 7000);
+            return true;
+          }
+          if (!key) { msg.textContent = "Enter your email and password."; return false; }
+          msg.textContent = "Checking the key with NexSat...";
+          const r = await D.setKey(key);
+          if (!r.ok) { msg.textContent = r.reason || "The key was not accepted."; return false; }
           NX.renderAccount(r.status);
-          NX.toast(r.verified ? "Signed in to NexSat." : "Key saved but not yet checked. " + (r.reason || ""), r.verified ? "ok" : "warn", 7000);
+          NX.toast(r.verified ? "Access key accepted. Sign in with your account to use the server tools." : "Key saved but not yet checked. " + (r.reason || ""), r.verified ? "ok" : "warn", 7000);
           if (!r.stored && r.note) NX.toast(r.note, "warn", 8000);
           return true;
         },
@@ -301,6 +324,7 @@
     }
     NX.L = window.L;
     NX.files.init(); NX.raster.init(); NX.stac.init(); NX.reports.init();
+    if (NX.server) NX.server.init();
     NX.showTab("files");
     setTimeout(() => NX.map.invalidateSize(), 300);
     if (D) {

@@ -16,6 +16,7 @@ if (trusted) contextBridge.exposeInMainWorld("nexsatDesktop", {
   keyStatus: () => ipcRenderer.invoke("key:status"),
   setKey: (k) => ipcRenderer.invoke("key:set", k),
   clearKey: () => ipcRenderer.invoke("key:clear"),
+  login: (email, password) => ipcRenderer.invoke("account:login", { email, password }),
   info: () => ipcRenderer.invoke("app:info"),
   openExternal: (u) => ipcRenderer.invoke("app:open-external", u),
   pendingFiles: () => ipcRenderer.invoke("app:pending-files"),

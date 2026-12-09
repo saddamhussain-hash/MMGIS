@@ -34,7 +34,7 @@ const MIME = {
   ".txt": "text/plain; charset=utf-8", ".xml": "application/xml", ".glb": "model/gltf-binary", ".pbf": "application/x-protobuf",
 };
 
-function createServer({ appDir, getKey }) {
+function createServer({ appDir, getKey, getBearer }) {
   const mmgisDir = path.join(appDir, "mmgis");
   const extDir = path.join(appDir, "ext");
   const missionDir = path.join(appDir, "mission");
@@ -97,7 +97,7 @@ function createServer({ appDir, getKey }) {
   }
 
   // Forward a request to an https URL, streaming the answer back. Follows redirects to allowed hosts.
-  function forward(target, method, reqHeaders, res, body, hops = 0) {
+  function forward(target, method, reqHeaders, res, body, hops = 0, extra = {}) {
     let u;
     try { u = new URL(target); } catch { return send(res, 400, { error: "Bad URL" }); }
     if (u.protocol !== "https:" || !PROXY_HOSTS.some((r) => r.test(u.hostname))) {
@@ -106,12 +106,14 @@ function createServer({ appDir, getKey }) {
     const headers = { "User-Agent": "NexSat-Desktop/0.1", Accept: reqHeaders.accept || "*/*" };
     if (reqHeaders.range) headers.Range = reqHeaders.range;
     if (body && body.length) { headers["Content-Type"] = reqHeaders["content-type"] || "application/json"; headers["Content-Length"] = body.length; }
-    const up = https.request(u, { method, headers, timeout: 90000 }, (r) => {
+    // The NexSat login token goes only to the NexSat host, never to a redirect target elsewhere.
+    if (extra.bearer && u.hostname === new URL(NEXSAT_BASE).hostname) headers.Authorization = "Bearer " + extra.bearer;
+    const up = https.request(u, { method, headers, timeout: extra.timeout || 90000 }, (r) => {
       if ([301, 302, 303, 307, 308].includes(r.statusCode) && r.headers.location && hops < 5) {
         r.resume();
         const next = new URL(r.headers.location, u).toString();
         const m = r.statusCode === 303 ? "GET" : method;
-        return forward(next, m, reqHeaders, res, m === "GET" ? null : body, hops + 1);
+        return forward(next, m, reqHeaders, res, m === "GET" ? null : body, hops + 1, extra);
       }
       const out = {};
       for (const h of ["content-type", "content-length", "content-range", "accept-ranges", "content-disposition", "etag", "last-modified"]) {
@@ -164,7 +166,9 @@ function createServer({ appDir, getKey }) {
         const key = getKey();
         if (key) target.searchParams.set("key", key);
         const body = req.method === "POST" ? await readBody(req) : null;
-        return forward(target.toString(), req.method, req.headers, res, body);
+        // Analyses on the NexSat GPU server (outlines, mosaics, the agent) can run for minutes.
+        const bearer = getBearer ? await getBearer() : "";
+        return forward(target.toString(), req.method, req.headers, res, body, 0, { bearer, timeout: 600000 });
       }
       if (/^\/api\//i.test(p)) return mmgisStub(p, res);
       return staticFrom(mmgisDir, p.replace(/^\/+/, ""), req, res);

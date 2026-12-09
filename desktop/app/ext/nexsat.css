@@ -88,3 +88,15 @@ body.nx-hosted.nx-panel-open #root { width: calc(100% - var(--nx-w)) !important;
 body.nx-hosted #mapScreen { width: auto !important; right: 0 !important; }
 /* With the map narrower the top bar has no room for RurSat's place search, so it floats just below the bar, centred on the map. */
 body.nx-hosted.nx-panel-open #rursat-locsearch { top: 52px !important; left: calc((100vw - var(--nx-w) + 40px) / 2) !important; max-width: calc(100vw - var(--nx-w) - 160px); }
+
+/* Tools and Agent tabs */
+#nx-tabs button { padding-left: 4px; padding-right: 4px; font-size: 12.5px; }
+.nx-status td { vertical-align: top; } .nx-good { color: var(--nx-ok); white-space: nowrap; } .nx-bad { color: var(--nx-warn); white-space: nowrap; }
+details.nx-box > summary { cursor: pointer; list-style-position: inside; } details.nx-box[open] > summary { margin-bottom: 6px; }
+.nx-chat { display: flex; flex-direction: column; gap: 8px; }
+#nx-a-log { max-height: 52vh; min-height: 140px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.nx-msg { padding: 7px 9px; border-radius: 8px; font-size: 13px; line-height: 1.4; max-width: 94%; word-break: break-word; }
+.nx-msg-user { align-self: flex-end; background: #1d4ed8; color: #fff; }
+.nx-msg-model { align-self: flex-start; background: #1e293b; border: 1px solid var(--nx-line); }
+.nx-msg-note, .nx-msg-wait { align-self: stretch; max-width: 100%; background: transparent; border: 1px dashed var(--nx-line); color: var(--nx-mut); font-size: 12px; }
+#nx-a-in { resize: vertical; font-family: inherit; }
