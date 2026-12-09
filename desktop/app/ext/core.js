@@ -114,14 +114,34 @@
     NX.$("#nx-table-close").onclick = () => NX.$("#nx-table").classList.add("nx-hidden");
   }
 
+  NX.embed = !!window.NEXSAT_EMBED; // true when the panel is shown inside MMGIS's own tool panel (native tools)
   NX.showTab = (k) => {
     NX.$$("#nx-tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === k));
     NX.$$(".nx-tab").forEach((s) => s.classList.toggle("active", s.id === "nx-tab-" + k));
+    NX.activeTab = k;
+    if (NX.embed) { if (!NX.mounted || !NX.mounted.includes(k)) NX.requestTool(k); return; }
     NX.$("#nx-panel").classList.add("open");
     document.body.classList.add("nx-panel-open");
-    NX.activeTab = k;
+  };
+  // Native-tool mode: an MMGIS tool mounts the panel into #toolPanel and names the tabs it owns.
+  const TOOL_OF = { files: "NexSatFiles", reports: "NexSatFiles", raster: "NexSatRaster", stac: "NexSatCatalogue", server: "NexSatServer", agent: "NexSatServer" };
+  NX.mount = (host, tabs) => {
+    const p = NX.$("#nx-panel");
+    host.appendChild(p);
+    p.classList.add("open");
+    NX.mounted = tabs;
+    NX.$$("#nx-tabs button").forEach((b) => (b.style.display = tabs.includes(b.dataset.tab) ? "" : "none"));
+    NX.$("#nx-tabs").style.display = tabs.length > 1 ? "" : "none";
+    NX.showTab(tabs.includes(NX.activeTab) ? NX.activeTab : tabs[0]);
+  };
+  NX.unmount = () => { NX.mounted = null; NX.$("#nx-root").appendChild(NX.$("#nx-panel")); NX.$("#nx-panel").classList.remove("open"); };
+  NX.requestTool = (tab) => {
+    const tc = window.ToolController_, name = TOOL_OF[tab];
+    try { if (tc && tc.openTool && name) tc.openTool(name); } catch (e) { /* tool not enabled for this mission */ }
+    setTimeout(() => { if (!NX.mounted || !NX.mounted.includes(tab)) NX.toast("Turn on the NexSat tools for this mission in Configure > Tools to see this panel.", "info", 9000); }, 1500);
   };
   NX.togglePanel = () => {
+    if (NX.embed) return NX.requestTool(NX.activeTab || "files");
     const p = NX.$("#nx-panel");
     p.classList.toggle("open");
     document.body.classList.toggle("nx-panel-open", p.classList.contains("open"));
@@ -247,11 +267,12 @@
   NX.about = async () => {
     const info = D ? await D.info() : {};
     await NX.modal("About NexSat Desktop", `
-      <p><b>NexSat Desktop</b> ${NX.esc(info.version || "")}: open, view and analyse satellite GeoTIFFs, STAC catalogues and NexSat reports, online and offline.</p>
+      <p><b>NexSat Desktop</b> ${NX.esc(info.version || "")}: the complete MMGIS on this PC, with tools to open, view and analyse satellite GeoTIFFs, STAC catalogues and NexSat reports, and a link to the NexSat server.</p>
       <p><b>Map framework:</b> MMGIS (Multi-Mission Geographic Information System) ${NX.esc(NX.hosted ? ((window.mmgisglobal && window.mmgisglobal.version) || "") + ", served by " + location.host : info.mmgis || "")}, developed by NASA-AMMOS
       (Advanced Multi-Mission Operations System) at the Jet Propulsion Laboratory, California Institute of Technology.
       Used under the Apache License 2.0. Source: <a href="#" data-ext="https://github.com/NASA-AMMOS/MMGIS">github.com/NASA-AMMOS/MMGIS</a>.
       The MMGIS LICENSE and NOTICE files ship with this app (Help &gt; Open licences folder). NexSat Desktop is not endorsed by NASA or JPL.</p>
+      <p><b>Database:</b> the local MMGIS keeps its missions in a private PostgreSQL (PostgreSQL Licence) with PostGIS (GPL-2.0-or-later), shipped unmodified as separate programs and reachable only from this PC.</p>
       <p><b>Libraries:</b> geotiff.js (MIT), proj4js (MIT), EPSG definitions (CC0), Papa Parse (MIT), togeojson (BSD-2), Leaflet (BSD-2, via MMGIS), Electron (MIT).</p>
       <p><b>Data:</b> Sentinel-2 and Sentinel-1: contains modified Copernicus Sentinel data. Landsat: courtesy of the U.S. Geological Survey.
       Catalogues: Earth Search by Element 84, Microsoft Planetary Computer, NexSat. Basemaps: Esri. Country borders: Natural Earth.</p>
@@ -301,6 +322,22 @@
   NX.openDialog = async () => { if (D) NX.openDescribed(await D.openDialog()); };
   NX.openSample = async (name) => { if (D) NX.openDescribed([await D.sample(name)].filter(Boolean)); };
 
+  // Connect to an MMGIS server: opens a remote MMGIS in this window so the missions managed there can be used here.
+  NX.connectDialog = async () => {
+    if (!D || !D.mmgis) return;
+    const info = await D.mmgis.info();
+    await NX.modal("Connect to an MMGIS server", `
+      <p>Opens a remote MMGIS in this window, with the NexSat panel beside it. The local MMGIS on this PC stays as it is;
+      View &gt; Map source switches back.</p>
+      <label class="nx-lbl">Server address</label>
+      <input id="nx-remote-url" class="nx-in" style="width:100%" value="${NX.esc(info.remoteUrl)}" spellcheck="false" />
+      <p id="nx-remote-note" class="nx-mut"></p>`,
+    [{ label: "Cancel" }, { label: "Connect", primary: true, onClick: async (m) => {
+      const r = await D.mmgis.connect(NX.$("#nx-remote-url", m).value.trim());
+      if (!r.ok) { NX.$("#nx-remote-note", m).textContent = r.note; return false; }
+    } }]);
+  };
+
   // ---------------------------------------------------------------------------------------------- boot
   async function waitForMap() {
     for (let i = 0; i < 600; i++) {
@@ -312,11 +349,14 @@
   }
 
   async function boot() {
-    if (NX.hosted) document.body.classList.add("nx-hosted");
+    if (NX.embed) document.body.classList.add("nx-embed");
+    else if (NX.hosted) document.body.classList.add("nx-hosted");
     buildShell();
-    document.body.classList.add("nx-panel-open");
+    if (NX.embed) NX.$("#nx-panel").classList.remove("open");
+    else document.body.classList.add("nx-panel-open");
     setupDrop();
     NX.map = await waitForMap();
+    if (!NX.map && NX.embed) return; // a page without a map (mission list); nothing to attach to
     if (!NX.map) {
       NX.toast("The MMGIS map did not start. See Help > Open log folder.", "err", 60000);
       if (D && (await D.smoke.config())) { await D.smoke.write("results.json", JSON.stringify({ ok: false, error: "map did not start" })); D.smoke.done(2); }
@@ -325,7 +365,7 @@
     NX.L = window.L;
     NX.files.init(); NX.raster.init(); NX.stac.init(); NX.reports.init();
     if (NX.server) NX.server.init();
-    NX.showTab("files");
+    if (NX.embed) NX.activeTab = "files"; else NX.showTab("files");
     setTimeout(() => NX.map.invalidateSize(), 300);
     if (D) {
       NX.renderAccount(await D.keyStatus());
@@ -338,6 +378,7 @@
         else if (cmd === "signout") NX.renderAccount(await D.clearKey());
         else if (cmd === "about") NX.about();
         else if (cmd === "toggle-panel") NX.togglePanel();
+        else if (cmd === "connect") NX.connectDialog();
       });
       NX.openDescribed(await D.pendingFiles());
       const notice = await D.notice();

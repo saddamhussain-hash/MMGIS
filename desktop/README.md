@@ -14,6 +14,22 @@ another MMGIS address.
 Installer: `dist/NexSat-Desktop-Setup-<version>.exe` (per-user NSIS installer, **not code-signed yet**, so Windows
 SmartScreen shows "unknown publisher": choose More info > Run anyway).
 
+## Full MMGIS on the desktop (0.4.0)
+
+NexSat Desktop runs the **complete MMGIS** on the PC: the real MMGIS server, a private PostgreSQL with PostGIS, and the
+Configure page. Missions, layers, tools, Draw, geodatasets, users and websockets work as they do on an MMGIS server, and
+are managed the same way (MMGIS > Configure). The NexSat features are MMGIS tools that can be switched on or off per
+mission. MMGIS > Connect to an MMGIS server opens a remote MMGIS (default mmgis.rurtech.ai) in the same window, and a
+mission's configuration can be imported from it. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+Build order: `npm install` and `npm run build` in the MMGIS root; `npm ci` and `npm run build` in `configure/`; copy
+`desktop/mmgis-plugin/nexsat` to `plugins/nexsat` before the root build; unpack PostgreSQL and the PostGIS bundle into
+`desktop/vendor-bin/pgsql`; then `npm run dist` in `desktop/`. `npm run check:stack` starts the stack without Electron.
+
+Installer size: 483 MB, 1.66 GB installed; installation takes about 10 minutes because of the many small server files.
+Self test on the installed build: 24 of 24 with the local MMGIS (includes Configure, creating a mission, adding a layer,
+seeing it on the map, opening a NexSat tool from the MMGIS toolbar, websocket), 17 of 17 against the remote server.
+
 ## What it does
 
 | Area | Features |

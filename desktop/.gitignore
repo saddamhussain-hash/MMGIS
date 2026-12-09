@@ -5,3 +5,5 @@ app/mmgis/
 app/ext/vendor/
 *.log
 app/licences/
+stage/
+vendor-bin/

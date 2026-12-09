@@ -1,8 +1,8 @@
 {
   "name": "nexsat-desktop",
   "productName": "NexSat Desktop",
-  "version": "0.3.0",
-  "description": "NexSat Desktop: view and analyse satellite GeoTIFFs, STAC catalogues and NexSat reports. Map framework: NASA-AMMOS MMGIS (Apache 2.0).",
+  "version": "0.4.0",
+  "description": "NexSat Desktop: the full MMGIS (server, PostGIS, Configure) on a Windows PC, with NexSat satellite tools as MMGIS tools",
   "author": "RurTech",
   "license": "Apache-2.0",
   "main": "app/main.js",
@@ -12,7 +12,9 @@
     "build:ext": "node scripts/copy-vendor.js",
     "start": "electron .",
     "smoke": "electron . --smoke-test",
-    "dist": "node scripts/copy-vendor.js && electron-builder --win nsis --x64"
+    "dist": "node scripts/copy-vendor.js && node scripts/stage-stack.js && electron-builder --win nsis --x64",
+    "stage:stack": "node scripts/stage-stack.js",
+    "check:stack": "node scripts/stack-check.js"
   },
   "build": {
     "appId": "ai.rurtech.nexsat.desktop",
@@ -33,6 +35,29 @@
       {
         "from": "NOTICE",
         "to": "NOTICE.txt"
+      },
+      {
+        "from": "stage/mmgis",
+        "to": "mmgis",
+        "filter": [
+          "**/*",
+          "!node_deps.tar",
+          "!node_deps.version"
+        ]
+      },
+      {
+        "from": "stage/mmgis/node_modules",
+        "to": "mmgis/node_modules",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "stage/pgsql",
+        "to": "pgsql",
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "asar": true,

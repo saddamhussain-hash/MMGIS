@@ -100,3 +100,10 @@ details.nx-box > summary { cursor: pointer; list-style-position: inside; } detai
 .nx-msg-model { align-self: flex-start; background: #1e293b; border: 1px solid var(--nx-line); }
 .nx-msg-note, .nx-msg-wait { align-self: stretch; max-width: 100%; background: transparent; border: 1px dashed var(--nx-line); color: var(--nx-mut); font-size: 12px; }
 #nx-a-in { resize: vertical; font-family: inherit; }
+
+/* Native MMGIS tool mode: the panel lives inside MMGIS's own tool panel instead of floating over the page. */
+body.nx-embed #nx-toggle { display: none; }
+body.nx-embed #nx-panel { display: none; }
+body.nx-embed .nexsatToolHost #nx-panel { display: flex; position: relative; inset: auto; width: 100%; height: 100%; transform: none; box-shadow: none; z-index: auto; }
+body.nx-embed #nx-table { right: 0; }
+body.nx-embed .nexsatToolHost #nx-head { padding-right: 40px; } /* room for MMGIS's own close button */

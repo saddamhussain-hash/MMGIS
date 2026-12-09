@@ -3,9 +3,9 @@
 
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
-// Only the app's own pages get the bridge: the local server and the hosted MMGIS.
-const HOSTED_ORIGIN = "https://mmgis.rurtech.ai";
-const trusted = /^http:\/\/127\.0\.0\.1:\d+$/.test(location.origin) || location.origin === HOSTED_ORIGIN;
+// Only the app's own pages get the bridge: the local MMGIS, the local helper server and the chosen remote MMGIS.
+// The main process decides, because it knows which servers those are.
+const trusted = ipcRenderer.sendSync("app:trusted", location.origin) === true;
 
 if (trusted) contextBridge.exposeInMainWorld("nexsatDesktop", {
   openDialog: () => ipcRenderer.invoke("file:open-dialog"),
@@ -21,6 +21,11 @@ if (trusted) contextBridge.exposeInMainWorld("nexsatDesktop", {
   openExternal: (u) => ipcRenderer.invoke("app:open-external", u),
   pendingFiles: () => ipcRenderer.invoke("app:pending-files"),
   notice: () => ipcRenderer.invoke("app:notice"),
+  mmgis: {
+    info: () => ipcRenderer.invoke("mmgis:info"),
+    connect: (url) => ipcRenderer.invoke("mmgis:connect", url),
+    open: (what) => ipcRenderer.invoke("mmgis:open", what),
+  },
   on: (channel, fn) => {
     if (!["menu", "files:opened", "key:changed"].includes(channel)) return;
     ipcRenderer.on(channel, (_e, payload) => fn(payload));

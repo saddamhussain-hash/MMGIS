@@ -1,0 +1,20 @@
+{
+    "id": "nexsat-nexsatcatalogue",
+    "version": "0.4.0",
+    "type": "tool",
+    "name": "NexSatCatalogue",
+    "defaultIcon": "satellite-variant",
+    "description": "Search STAC catalogues (Earth Search, Planetary Computer, NexSat) and add scenes to the map.",
+    "descriptionFull": {
+        "title": "Search STAC catalogues (Earth Search, Planetary Computer, NexSat) and add scenes to the map. Runs inside the NexSat Desktop app. Satellite-derived values are estimates.",
+        "example": {}
+    },
+    "hasVars": false,
+    "expandable": true,
+    "toolbarPriority": 2003,
+    "paths": {
+        "NexSatCatalogueTool": "./NexSatCatalogueTool"
+    },
+    "author": "NexSat Desktop",
+    "license": "Apache-2.0"
+}

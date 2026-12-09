@@ -1,16 +1,19 @@
 // NexSat Desktop - Electron main process.
-// Map framework: NASA-AMMOS MMGIS (Apache 2.0). By default the window shows RurTech's hosted MMGIS
-// (mmgis.rurtech.ai) with the NexSat panel injected; the bundled copy, served locally without a database, is the
-// offline map and the fallback when the hosted one cannot be reached. See docs/ARCHITECTURE.md.
+// Map framework: NASA-AMMOS MMGIS (Apache 2.0). By default the app runs the complete MMGIS on this PC (its own
+// server and a private PostgreSQL/PostGIS, see stack.js) and shows it in the window, with the NexSat features as MMGIS
+// tools. It can instead show a remote MMGIS server (mmgis.rurtech.ai by default) with the NexSat panel injected. The
+// database-free "basic offline map" is the last-resort fallback. See docs/ARCHITECTURE.md.
 "use strict";
 
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell, safeStorage, protocol, net } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, safeStorage, protocol, net, session, clipboard } = require("electron");
 const fs = require("fs");
 const path = require("path");
 const https = require("https");
 const log = require("./log");
 const { createServer, NEXSAT_BASE } = require("./server");
 const authModule = require("./auth");
+const stackModule = require("./stack");
+const localModule = require("./local");
 
 const APP_DIR = __dirname;
 const HOSTED_URL = process.env.NEXSAT_MMGIS_URL || "https://mmgis.rurtech.ai/?mission=Reference-Mission";
@@ -27,7 +30,11 @@ let accessKey = "";
 let account = null;
 let auth = null; // NexSat account sign-in (Cognito); needed for the GPU tools, the agent and other signed-in analyses
 const pendingFiles = [];
-let settings = { map: "hosted" }; // "hosted" (mmgis.rurtech.ai) or "offline" (bundled MMGIS)
+let settings = { map: "local" };  // "local" (full MMGIS on this PC), "remote" (an MMGIS server) or "offline" (basic map)
+let stack = null;                 // local PostgreSQL + MMGIS server
+let stackInfo = null;             // { url, port, ... } once the local MMGIS is running
+let local = null;                 // admin helpers for the local MMGIS (local.js)
+let showing = "";                 // what the window shows now: "local", "remote" or "offline"
 let pageBase = "/";               // prefix for local URLs handed to the page: "/" offline, CHANNEL when hosted
 let notice = "";                  // one-off message for the panel, e.g. why the offline map is showing
 
@@ -109,6 +116,24 @@ function settingsFile() { return path.join(app.getPath("userData"), "settings.js
 function loadSettings() { try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), "utf8")) }; } catch { /* defaults */ } }
 function saveSettings() { try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch (e) { log.warn("settings not saved", e.message); } }
 
+function mode() { return settings.map === "offline" ? "offline" : (settings.map === "hosted" || settings.map === "remote") ? "remote" : "local"; }
+function remoteUrl() { return settings.remoteUrl || HOSTED_URL; }
+function remoteOrigin() { try { return new URL(remoteUrl()).origin; } catch { return HOSTED_ORIGIN; } }
+function localOrigin() { return stackInfo ? stackInfo.url : ""; }
+function trustedOrigin(o) { return !!o && (o === remoteOrigin() || o === localOrigin() || o === `http://127.0.0.1:${port}`); }
+
+// Small secrets that belong to this PC (database password, session secret, local admin), encrypted with DPAPI.
+const secrets = {
+  file() { return path.join(app.getPath("userData"), "local-mmgis.bin"); },
+  all() { try { return JSON.parse(safeStorage.decryptString(fs.readFileSync(this.file()))); } catch { return {}; } },
+  get(k) { return this.all()[k] || ""; },
+  set(k, v) {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows encryption (DPAPI) is not available");
+    const a = this.all(); a[k] = v;
+    fs.writeFileSync(this.file(), safeStorage.encryptString(JSON.stringify(a)));
+  },
+};
+
 // ------------------------------------------------------------------------------------------------ hosted map
 // The hosted page's Content Security Policy only allows its own scripts, and it is served over https, so it cannot load
 // the panel or talk to http://127.0.0.1 itself. The panel is injected by the main process, and the page reaches the
@@ -117,9 +142,9 @@ function saveSettings() { try { fs.writeFileSync(settingsFile(), JSON.stringify(
 function registerChannel() {
   protocol.handle("nexsat", async (req) => {
     const origin = req.headers.get("origin");
-    if (origin && origin !== HOSTED_ORIGIN) return new Response("Forbidden", { status: 403 });
+    if (origin && !trustedOrigin(origin)) return new Response("Forbidden", { status: 403 });
     const cors = {
-      "Access-Control-Allow-Origin": HOSTED_ORIGIN, Vary: "Origin",
+      "Access-Control-Allow-Origin": origin || remoteOrigin(), Vary: "Origin",
       "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Range, Content-Type, Accept",
       "Access-Control-Expose-Headers": "Content-Range, Accept-Ranges, Content-Length, Content-Type, Content-Disposition",
@@ -148,27 +173,74 @@ function panelScript() {
     const wrap = (f) => `;(function(define, module, exports){\n${fs.readFileSync(path.join(ext, f), "utf8")}\n}).call(window);`;
     panelSource = PANEL_FILES.map((f) => (f.startsWith("vendor/") ? wrap(f) : fs.readFileSync(path.join(ext, f), "utf8"))).join("\n");
   }
-  return `window.NEXSAT_BASE=${JSON.stringify(CHANNEL)};\n` + panelSource;
+  return panelSource;
 }
 
-async function injectPanel() {
+// embed = true: the page is the local MMGIS, where the NexSat features are MMGIS tools and the panel is mounted inside
+// MMGIS's own tool panel. embed = false: a remote MMGIS that does not have the tools, so the panel floats beside it.
+async function injectPanel(embed) {
   const wc = mainWin.webContents;
   await wc.insertCSS(fs.readFileSync(path.join(APP_DIR, "ext", "nexsat.css"), "utf8"));
-  await wc.executeJavaScript(panelScript() + "\n;0", true);
-  log.info("NexSat panel injected into", HOSTED_ORIGIN);
+  await wc.executeJavaScript(`window.NEXSAT_BASE=${JSON.stringify(CHANNEL)};window.NEXSAT_EMBED=${embed ? "true" : "false"};\n` + panelScript() + "\n;0", true);
+  log.info("NexSat panel attached to", new URL(wc.getURL()).origin, embed ? "(MMGIS tools)" : "(side panel)");
+}
+
+function startingPage() {
+  const html = `<!doctype html><meta charset="utf-8"><title>NexSat Desktop</title><body style="margin:0;height:100vh;display:flex;` +
+    `align-items:center;justify-content:center;background:#0b1220;color:#e2e8f0;font:15px 'Segoe UI',sans-serif"><div style="text-align:center">` +
+    `<div style="font-size:22px;font-weight:600;margin-bottom:10px">NexSat Desktop</div><div id="s">Starting MMGIS</div>` +
+    `<div style="margin-top:8px;color:#94a3b8;font-size:13px">The first start sets up the local database and takes about a minute.</div></div></body>`;
+  return "data:text/html;charset=utf-8," + encodeURIComponent(html);
+}
+
+async function ensureLocal() {
+  if (stackInfo && stack.running()) return stackInfo;
+  if (!stack || !stack.available()) throw new Error("the local MMGIS server is not part of this build");
+  stackInfo = await stack.start((p) => {
+    if (mainWin && !mainWin.isDestroyed() && mainWin.webContents.getURL().startsWith("data:"))
+      mainWin.webContents.executeJavaScript(`(document.getElementById("s")||{}).textContent=${JSON.stringify("MMGIS: " + p)};0`).catch(() => {});
+  });
+  const done = await local.bootstrap(stackInfo.setupCode);
+  if (done.created.length) notice = `The local MMGIS is ready. ${done.created.join(", ")} was created as a starting point; MMGIS > Configure manages missions, layers and tools.`;
+  return stackInfo;
+}
+
+async function showLocal(pathAndQuery) {
+  showing = "local"; pageBase = CHANNEL; buildMenu();
+  try {
+    if (!(stackInfo && stack && stack.running())) await mainWin.loadURL(startingPage());
+    await ensureLocal();
+    buildMenu();
+    await mainWin.loadURL(stackInfo.url + (pathAndQuery || (SMOKE_DIR ? "/?mission=Reference-Mission" : "/")));
+  } catch (e) {
+    if (/ERR_ABORTED|-3\b/.test(String(e.message))) return;
+    log.error("local MMGIS did not start:", e.message);
+    fallBackOffline(`the local MMGIS did not start (${e.message})`);
+  }
 }
 
 function loadMap() {
-  if (settings.map === "offline") { pageBase = "/"; mainWin.loadURL(`http://127.0.0.1:${port}/`); }
-  else { pageBase = CHANNEL; mainWin.loadURL(HOSTED_URL); }
-  buildMenu();
+  const m = mode();
+  if (m === "offline") { showing = "offline"; pageBase = "/"; buildMenu(); mainWin.loadURL(`http://127.0.0.1:${port}/`); }
+  else if (m === "remote") { showing = "remote"; pageBase = CHANNEL; buildMenu(); mainWin.loadURL(remoteUrl()); }
+  else showLocal();
+}
+
+// A remote server that cannot be reached falls back to the local MMGIS; if that cannot run either, to the basic map.
+function fallBack(reason) {
+  if (showing === "remote" && stack && stack.available()) {
+    log.warn("remote MMGIS unavailable, showing the local MMGIS:", reason);
+    notice = `${new URL(remoteUrl()).host} is unavailable (${reason}), so the local MMGIS is showing. View > Map source switches back.`;
+    return showLocal();
+  }
+  fallBackOffline(reason);
 }
 
 function fallBackOffline(reason) {
-  if (pageBase === "/") return;
-  log.warn("hosted MMGIS unavailable, showing the offline map:", reason);
-  notice = `${new URL(HOSTED_URL).host} is unavailable (${reason}), so the offline map is showing. View > Map source switches back.`;
-  pageBase = "/";
+  if (showing === "offline") return;
+  log.warn("showing the basic offline map:", reason);
+  notice = `Showing the basic offline map: ${reason}. View > Map source switches back.`;
+  showing = "offline"; pageBase = "/"; buildMenu();
   mainWin.loadURL(`http://127.0.0.1:${port}/`);
 }
 
@@ -182,7 +254,7 @@ function createWindow() {
     webPreferences: { preload: path.join(APP_DIR, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
   });
   const base = `http://127.0.0.1:${port}/`;
-  const inApp = (url) => url.startsWith(base) || url.startsWith(HOSTED_ORIGIN + "/");
+  const inApp = (url) => url.startsWith(base) || url.startsWith(remoteOrigin() + "/") || (!!localOrigin() && url.startsWith(localOrigin() + "/"));
   mainWin.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url) && !inApp(url)) shell.openExternal(url);
     return { action: "deny" };
@@ -191,14 +263,19 @@ function createWindow() {
     if (!inApp(url)) { e.preventDefault(); if (/^https?:\/\//.test(url)) shell.openExternal(url); }
   });
   mainWin.webContents.on("did-fail-load", (_e, code, desc, url, isMain) => {
-    if (isMain && code !== -3 && url.startsWith(HOSTED_ORIGIN)) fallBackOffline(desc || `error ${code}`);
+    if (isMain && code !== -3 && showing === "remote" && url.startsWith(remoteOrigin())) fallBack(desc || `error ${code}`);
   });
   mainWin.webContents.on("did-finish-load", () => {
     const url = mainWin.webContents.getURL();
-    if (!url.startsWith(HOSTED_ORIGIN + "/")) return;
+    if (localOrigin() && url.startsWith(localOrigin() + "/")) {
+      if (/^\/configure/.test(new URL(url).pathname)) return; // the Configure page is MMGIS's own; nothing is added to it
+      mainWin.webContents.executeJavaScript("!!window.mmgisglobal").then((isMmgis) => isMmgis && injectPanel(true)).catch((e) => log.warn("panel not attached:", e.message));
+      return;
+    }
+    if (showing !== "remote" || !url.startsWith(remoteOrigin() + "/")) return;
     mainWin.webContents.executeJavaScript("!!window.mmgisglobal")
-      .then((isMmgis) => (isMmgis ? injectPanel() : fallBackOffline("the page is not MMGIS")))
-      .catch((e) => fallBackOffline(e.message));
+      .then((isMmgis) => (isMmgis ? injectPanel(false) : fallBack("the page is not MMGIS")))
+      .catch((e) => fallBack(e.message));
   });
   mainWin.webContents.on("console-message", (e) => {
     if (SMOKE_DIR && (e.level === "error" || e.level === "warning")) log.warn("renderer", e.level, String(e.message).slice(0, 400));
@@ -237,13 +314,27 @@ function buildMenu() {
     { label: "View", submenu: [
       { label: "NexSat panel", accelerator: "CmdOrCtrl+B", click: () => send("menu", "toggle-panel") },
       { label: "Map source", submenu: [
-        { label: `Hosted MMGIS (${new URL(HOSTED_URL).host})`, type: "radio", checked: settings.map !== "offline",
-          click: () => { settings.map = "hosted"; saveSettings(); notice = ""; loadMap(); } },
-        { label: "Offline map (bundled MMGIS)", type: "radio", checked: settings.map === "offline",
+        { label: "Local MMGIS (this PC)", type: "radio", checked: mode() === "local", enabled: !!(stack && stack.available()),
+          click: () => { settings.map = "local"; saveSettings(); notice = ""; loadMap(); } },
+        { label: `Remote MMGIS server (${new URL(remoteUrl()).host})`, type: "radio", checked: mode() === "remote",
+          click: () => { settings.map = "remote"; saveSettings(); notice = ""; loadMap(); } },
+        { label: "Basic offline map", type: "radio", checked: mode() === "offline",
           click: () => { settings.map = "offline"; saveSettings(); notice = ""; loadMap(); } },
       ] },
       { role: "reload" }, { role: "toggleDevTools" }, { type: "separator" },
       { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" },
+    ] },
+    { label: "MMGIS", submenu: [
+      { label: "Missions (map)", enabled: !!(stack && stack.available()), click: () => showLocal("/") },
+      { label: "Configure (missions, layers, tools)", accelerator: "CmdOrCtrl+Shift+C", enabled: !!(stack && stack.available()), click: () => showLocal("/configure") },
+      { label: "API documentation", enabled: !!(stack && stack.available()), click: () => showLocal("/api-docs") },
+      { type: "separator" },
+      { label: "Local admin account...", enabled: !!(stack && stack.available()), click: () => adminDialog() },
+      { label: "Open Missions folder", enabled: !!stackInfo, click: () => stackInfo && shell.openPath(stackInfo.missionsDir) },
+      { label: "Open server log folder", enabled: !!stackInfo, click: () => stackInfo && shell.openPath(stackInfo.logDir) },
+      { type: "separator" },
+      { label: "Connect to an MMGIS server...", click: () => connectDialog() },
+      { label: "Import a mission from the remote server...", enabled: !!(stack && stack.available()), click: () => importDialog() },
     ] },
     { label: "Help", submenu: [
       { label: "About NexSat Desktop", click: () => send("menu", "about") },
@@ -254,6 +345,58 @@ function buildMenu() {
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(t));
 }
+
+// ------------------------------------------------------------------------------------------------ MMGIS menu actions
+async function adminDialog() {
+  const cred = local && local.admin();
+  if (!cred) return dialog.showMessageBox(mainWin, { type: "info", message: "Local admin account", detail: "The local MMGIS has not been started yet, so it has no admin account. Choose View > Map source > Local MMGIS first." });
+  const r = await dialog.showMessageBox(mainWin, { type: "info", buttons: ["Copy password", "Close"], defaultId: 1, cancelId: 1,
+    message: "Local MMGIS admin account",
+    detail: `User name: ${cred.username}\n\nThe password was generated on this PC and is stored encrypted. This window is signed in automatically; ` +
+      "you only need the password to sign in to the local MMGIS from a browser. Change it, or add more users, in Configure > Users." });
+  if (r.response === 0) clipboard.writeText(cred.password);
+}
+
+function connect(url) {
+  let u;
+  try { u = new URL(/^https?:\/\//i.test(url) ? url : "https://" + url); } catch { return { ok: false, note: "That is not a web address." }; }
+  if (!/^https?:$/.test(u.protocol)) return { ok: false, note: "Only http and https addresses can be opened." };
+  settings.remoteUrl = u.toString(); settings.map = "remote"; saveSettings(); notice = ""; panelSource = null;
+  loadMap();
+  return { ok: true, url: settings.remoteUrl };
+}
+
+async function connectDialog() {
+  const hasPanel = await mainWin.webContents.executeJavaScript("!!(window.NX && window.NX.connectDialog)").catch(() => false);
+  if (hasPanel) return send("menu", "connect");
+  const r = await dialog.showMessageBox(mainWin, { type: "question", buttons: [`Connect to ${new URL(remoteUrl()).host}`, "Cancel"], cancelId: 1,
+    message: "Connect to an MMGIS server", detail: `Opens ${remoteUrl()} in this window. To enter a different address, open a map first and choose this command again.` });
+  if (r.response === 0) connect(remoteUrl());
+}
+
+async function importDialog() {
+  try {
+    const origin = remoteOrigin();
+    const names = await local.remoteMissions(origin);
+    if (!names.length) throw new Error("that server shows no missions to a visitor");
+    const shown = names.slice(0, 8);
+    const pick = await dialog.showMessageBox(mainWin, { type: "question", buttons: [...shown, "Cancel"], cancelId: shown.length,
+      message: `Import a mission from ${new URL(origin).host}`,
+      detail: "Copies the mission's configuration (layers, tools, view) into the local MMGIS. Layers that point to files stored on that server " +
+        "keep their relative paths, so they show no data locally until the files are copied into the local Missions folder." });
+    if (pick.response >= shown.length) return;
+    await ensureLocal();
+    const name = await local.importMission(origin, shown[pick.response]);
+    showLocal("/?mission=" + encodeURIComponent(name));
+  } catch (e) {
+    dialog.showMessageBox(mainWin, { type: "warning", message: "The mission was not imported", detail: String(e.message || e) });
+  }
+}
+
+ipcMain.on("app:trusted", (e, origin) => { e.returnValue = trustedOrigin(origin); });
+ipcMain.handle("mmgis:info", () => ({ showing, mode: mode(), remoteUrl: remoteUrl(), localUrl: localOrigin(), localAvailable: !!(stack && stack.available()) }));
+ipcMain.handle("mmgis:connect", (_e, url) => connect(String(url || "")));
+ipcMain.handle("mmgis:open", (_e, what) => { if (what === "configure") showLocal("/configure"); else if (what === "local") { settings.map = "local"; saveSettings(); loadMap(); } return true; });
 
 // ------------------------------------------------------------------------------------------------ IPC
 ipcMain.handle("file:open-dialog", async () => {
@@ -374,7 +517,59 @@ ipcMain.handle("smoke:shot", async (_e, name) => {
   }
 });
 
-ipcMain.handle("smoke:done", (_e, code) => { setTimeout(() => app.exit(code || 0), 300); });
+// After the panel's own self test, the local MMGIS is exercised the way a user would in Configure: a mission is
+// created, a layer is added, and the map is opened to check that the layer and the NexSat tools are really there.
+async function localSelfTest(code) {
+  const wc = mainWin.webContents;
+  const file = path.join(SMOKE_DIR, "results.json");
+  let results = { ok: false, steps: [] };
+  try { results = JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* panel test wrote nothing */ }
+  const shot = async (name) => { // a picture is evidence, not the test: a failed capture must not fail the step
+    for (let i = 0; i < 4; i++) {
+      try { fs.writeFileSync(path.join(SMOKE_DIR, name), (await wc.capturePage()).toPNG()); return; }
+      catch (e) { await new Promise((r) => setTimeout(r, 1500)); }
+    }
+    log.warn("screenshot not taken:", name);
+  };
+  const wait = async (js, ms) => { for (let t = 0; t < ms; t += 500) { if (await wc.executeJavaScript(js).catch(() => false)) return true; await new Promise((r) => setTimeout(r, 500)); } return false; };
+  const t = await local.selfTest(stackInfo.missionsDir);
+  const step = async (name, fn) => { try { t.steps.push({ name, ok: true, detail: (await fn()) || "" }); } catch (e) { t.steps.push({ name, ok: false, error: String(e.message || e) }); } };
+  await step("local MMGIS: Configure page opens signed in", async () => {
+    await wc.loadURL(stackInfo.url + "/configure");
+    if (!(await wait(`document.body.innerText.includes(${JSON.stringify(t.mission)})`, 30000))) throw new Error("the new mission is not listed in Configure");
+    await shot("11-configure.png");
+  });
+  await step("local MMGIS: new mission shows its layer on the map", async () => {
+    await wc.loadURL(stackInfo.url + "/?mission=" + t.mission);
+    if (!(await wait("!!(window.mmgisAPI && window.mmgisAPI.map && window.NX && window.NX.ready === true)", 60000))) throw new Error("the map did not start");
+    const n = await wc.executeJavaScript(`(function(){var n=0;window.mmgisAPI.map.eachLayer(function(l){if(l.feature&&l.feature.properties&&l.feature.properties.name==="Self test point")n++;});return n;})()`);
+    if (!n) throw new Error("the layer's feature is not on the map");
+    await shot("12-new-mission-map.png");
+    return n + " feature on the map";
+  });
+  await step("local MMGIS: NexSat tools are MMGIS tools in the toolbar", async () => {
+    const r = await wc.executeJavaScript(`(function(){var tc=window.ToolController_;var names=(tc&&tc.toolModuleNames)||[];tc.openTool&&tc.openTool("NexSatRaster");return names.join(",");})()`);
+    if (!(await wait(`(function(){var p=document.querySelector("#toolPanel .nexsatToolHost #nx-panel");if(!p)return false;var b=p.getBoundingClientRect();return b.width>300&&b.height>300&&b.left>=0&&b.right<=window.innerWidth;})()`, 15000))) throw new Error("the tool did not open in the MMGIS tool panel (" + r + ")");
+    await new Promise((res) => setTimeout(res, 1200));
+    await shot("13-nexsat-tool.png");
+    return r;
+  });
+  await step("local MMGIS: websocket connects", async () => {
+    const ok = await wc.executeJavaScript(`new Promise(function(res){try{var w=new WebSocket(location.origin.replace("http","ws")+"/");w.onopen=function(){w.close();res(true)};w.onerror=function(){res(false)};setTimeout(function(){res(false)},8000)}catch(e){res(false)}})`);
+    if (!ok) throw new Error("no websocket connection");
+  });
+  await t.cleanup().catch(() => {});
+  results.steps = (results.steps || []).concat(t.steps);
+  results.ok = results.steps.every((x) => x.ok);
+  fs.writeFileSync(file, JSON.stringify(results, null, 2));
+  return results.ok ? code || 0 : 1;
+}
+
+ipcMain.handle("smoke:done", (_e, code) => {
+  const finish = (c) => setTimeout(() => app.exit(c || 0), 300);
+  if (SMOKE_DIR && showing === "local" && stackInfo) localSelfTest(code).then(finish, (e) => { log.error("local self test failed:", e.message); finish(1); });
+  else finish(code);
+});
 
 // ------------------------------------------------------------------------------------------------ startup
 if (!app.requestSingleInstanceLock()) {
@@ -390,7 +585,16 @@ if (!app.requestSingleInstanceLock()) {
     log.init(path.join(app.getPath("userData"), "logs"));
     loadSettings();
     if (process.argv.includes("--offline-map")) settings.map = "offline"; // this run only, not saved
-    if (process.argv.includes("--hosted-map")) settings.map = "hosted";
+    if (process.argv.includes("--hosted-map") || process.argv.includes("--remote-map")) settings.map = "remote";
+    if (process.argv.includes("--local-map")) settings.map = "local";
+    const res = app.isPackaged ? process.resourcesPath : path.join(APP_DIR, "..");
+    stack = stackModule.create({
+      mmgisDir: app.isPackaged ? path.join(res, "mmgis") : path.join(APP_DIR, "..", ".."),
+      pgDir: app.isPackaged ? path.join(res, "pgsql") : path.join(APP_DIR, "..", "vendor-bin", "pgsql"),
+      dataDir: path.join(app.getPath("userData"), "local-mmgis"), log, secrets,
+    });
+    local = localModule.create({ fetcher: (u, o) => session.defaultSession.fetch(u, o), remoteFetch: (u) => net.fetch(u, { credentials: "omit" }),
+      getBase: () => localOrigin(), secrets, log });
     registerChannel();
     accessKey = loadKey();
     if (accessKey) {
@@ -408,4 +612,5 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on("window-all-closed", () => { if (server) server.close(); app.quit(); });
+  app.on("will-quit", () => { try { if (stack) stack.stop(); } catch (e) { log.warn("local MMGIS did not stop cleanly:", e.message); } });
 }

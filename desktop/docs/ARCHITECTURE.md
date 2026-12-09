@@ -93,3 +93,70 @@ the NexSat server and its GPU; the desktop app is a client of the same API the w
 - **Not in the desktop app yet.** Mine atlas and environment checks, sea routes and the ocean forecast layers, NISAR,
   live layers (earthquakes, fires, flights, ships), high-resolution ordering, saved areas and sign-up / password reset.
   The agent says so when it proposes one of these.
+
+## The full MMGIS inside the app (since 0.4.0)
+
+From 0.4.0 the app no longer shows only the MMGIS front end. It runs the complete MMGIS on the PC, from the same
+artefacts an MMGIS server is built from, so it is administered the same way: the Configure page, missions in the
+database, layers, tools, Draw, geodatasets, users and websockets. The sections above describe the earlier designs; the
+"basic offline map" they describe is now only the last-resort fallback.
+
+### What runs
+
+| Part | What it is | Where it comes from |
+|---|---|---|
+| MMGIS server | `scripts/init-db.js` then `scripts/server.js`, `NODE_ENV=production` | The MMGIS source in this repository, unmodified, built with MMGIS's own `npm run build` and `configure/` build |
+| Database | PostgreSQL 17.7 with PostGIS 3.7.0 | Official Windows binaries (EnterpriseDB zip, OSGeo PostGIS bundle), unmodified |
+| Node runtime | Electron's own Node (`ELECTRON_RUN_AS_NODE=1`) | No separate Node install is shipped |
+| NexSat tools | Four MMGIS tool plugins in `plugins/nexsat/` | `desktop/mmgis-plugin/nexsat`, added through MMGIS's plugin mechanism |
+
+MMGIS version: **5.5.8** (this fork's base). The hosted server at mmgis.rurtech.ai reports **5.2.18**. The plugin
+mechanism (`plugins/`, `plugin-cli`, tools switched per mission in Configure) exists in 5.5.x, so the native NexSat tools
+need 5.5.x; a mission configuration copied from the 5.2.18 server is accepted but may show differences.
+
+### Start and stop (`app/stack.js`)
+
+1. First run: `initdb` creates a private cluster in `%APPDATA%\NexSat Desktop\local-mmgis\pgdata`, user `mmgis`,
+   `scram-sha-256`, with a random password that is stored encrypted (DPAPI).
+2. `postgres.exe` starts on `127.0.0.1` only (port 47832, or a free one), then `createdb mmgis`.
+3. A working folder `local-mmgis\mmgis` is prepared: junctions to the read-only MMGIS folders in the install directory,
+   and a real `Missions` folder, so missions survive upgrades. The server is started with `--preserve-symlinks` so that
+   MMGIS, which locates `Missions` both from the working folder and from its script path, finds the same one.
+4. `init-db.js` (PostGIS extension, session table), then `server.js` on `127.0.0.1:47888` (or a free port).
+5. The app waits until the server can read its tables, then (first run) creates the site admin through MMGIS's
+   `first_signup` route with a one-time setup code, signs the window in, and asks MMGIS to create its own Reference
+   Mission with the NexSat tools switched on. The admin password is generated, stored encrypted, and available from
+   MMGIS > Local admin account.
+6. On quit the server is stopped and PostgreSQL is shut down with `pg_ctl stop -m fast`.
+
+Environment given to MMGIS: `SITE_ACCESS=public`, `AUTH_PROVIDERS=["local"]`, `ENABLE_MMGIS_WEBSOCKETS=true`,
+`ENABLE_CONFIG_WEBSOCKETS=true`, all `WITH_*` adjacent servers `false`, `HIDE_CONFIG=false`, a random `SECRET`.
+Configure always requires the admin session, as on any MMGIS server.
+
+### NexSat features as MMGIS tools
+
+`NexSatFiles`, `NexSatRaster`, `NexSatCatalogue` and `NexSatServer` are ordinary MMGIS tools: each has a `plugin.json`
+and a tool module with `make()` / `destroy()`, appears in the MMGIS toolbar, and is switched on or off per mission in
+Configure > Tools. The tool module is deliberately thin. The working code needs local files and the encrypted key store,
+which a web page must not hold, so it is supplied by the desktop shell and mounted into MMGIS's tool panel. Opened in a
+plain browser, the tools say they need NexSat Desktop.
+
+### Connect to an MMGIS server
+
+MMGIS > Connect to an MMGIS server opens a remote MMGIS (default mmgis.rurtech.ai) in the same window. That server does
+not have the NexSat plugins, so there the panel is attached beside the page as before. MMGIS > Import a mission copies a
+remote mission's configuration into the local MMGIS; files stored on the remote server are not copied.
+
+### Not included, and what that costs
+
+| Left out | Effect |
+|---|---|
+| Python with GDAL | Elevation and band profiles, raster min/max, viewshed and sightline, and "clone mission" do not work. Maps, layers, Draw, geodatasets, Configure and the Reference Mission do. |
+| TiTiler, STAC, TiPG, Veloserver | No server-side COG tiling, STAC collections in Configure, or wind layers. The NexSat raster tool reads GeoTIFF/COG itself. |
+| LDAP sign-in | Only local accounts. |
+
+### Size and limits
+
+Installer 0.4.0: 483 MB (0.3.0 was 148 MB); 1.66 GB installed. MMGIS's server dependencies (about 35,000 files) and PostgreSQL are most of it, and those many small files make installation slow: about 10 minutes on the test PC. First start takes about 1 to 3 minutes (database creation, Reference Mission); later starts about 30 seconds. The
+install folder must be writable by the user (the default per-user location is), because MMGIS writes its logs beside
+its code. The database listens only on 127.0.0.1 with a random password; MMGIS listens only on 127.0.0.1.

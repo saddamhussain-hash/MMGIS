@@ -1,0 +1,20 @@
+{
+    "id": "nexsat-nexsatserver",
+    "version": "0.4.0",
+    "type": "tool",
+    "name": "NexSatServer",
+    "defaultIcon": "server-network",
+    "description": "Run NexSat server and GPU tools: outlines, field analysis, ship detection, gas plumes, change maps, mosaics and the agent.",
+    "descriptionFull": {
+        "title": "Run NexSat server and GPU tools: outlines, field analysis, ship detection, gas plumes, change maps, mosaics and the agent. Runs inside the NexSat Desktop app. Satellite-derived values are estimates.",
+        "example": {}
+    },
+    "hasVars": false,
+    "expandable": true,
+    "toolbarPriority": 2004,
+    "paths": {
+        "NexSatServerTool": "./NexSatServerTool"
+    },
+    "author": "NexSat Desktop",
+    "license": "Apache-2.0"
+}

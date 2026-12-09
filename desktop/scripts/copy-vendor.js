@@ -29,6 +29,9 @@ const defs = JSON.parse(fs.readFileSync(nm("proj4js-definitions/proj4js-definiti
 fs.writeFileSync(path.join(vendor, "epsg.js"), "window.NEXSAT_EPSG=" + JSON.stringify(Object.fromEntries(defs)) + ";\n");
 fs.copyFileSync(nm("proj4js-definitions/LICENSE"), path.join(lic, "proj4js-definitions-LICENSE.txt"));
 
+// Licences of the bundled database (PostgreSQL, PostGIS and the libraries in its bundle).
+for (const f of fs.readdirSync(path.join(root, "third-party-licences"))) fs.copyFileSync(path.join(root, "third-party-licences", f), path.join(lic, f));
+
 // MMGIS licence and NOTICE travel with the app.
 // Inside the MMGIS fork the licence files are at the fork root; outside it, in vendor/MMGIS.
 const forkRoot = path.join(root, "..");

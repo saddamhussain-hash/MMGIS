@@ -1,0 +1,20 @@
+{
+    "id": "nexsat-nexsatraster",
+    "version": "0.4.0",
+    "type": "tool",
+    "name": "NexSatRaster",
+    "defaultIcon": "image-filter-hdr",
+    "description": "Band picker, stretch, histogram, pixel inspector, NDVI, NDWI, EVI and band formulas for GeoTIFF and COG layers.",
+    "descriptionFull": {
+        "title": "Band picker, stretch, histogram, pixel inspector, NDVI, NDWI, EVI and band formulas for GeoTIFF and COG layers. Runs inside the NexSat Desktop app. Satellite-derived values are estimates.",
+        "example": {}
+    },
+    "hasVars": false,
+    "expandable": true,
+    "toolbarPriority": 2002,
+    "paths": {
+        "NexSatRasterTool": "./NexSatRasterTool"
+    },
+    "author": "NexSat Desktop",
+    "license": "Apache-2.0"
+}
