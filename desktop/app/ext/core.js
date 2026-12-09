@@ -19,7 +19,12 @@
   };
   NX.bytes = (n) => (n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : n < 1073741824 ? (n / 1048576).toFixed(1) + " MB" : (n / 1073741824).toFixed(2) + " GB");
   NX.sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  NX.proxied = (url) => (/^https?:\/\//.test(url) ? "/proxy?url=" + encodeURIComponent(url) : url);
+  // Local NexSat services (files, proxy, NexSat API with the key). On the hosted MMGIS page they are reached through the
+  // app's private nexsat:// channel; in the offline map they sit on the same local server as the page.
+  NX.base = window.NEXSAT_BASE || "/";
+  NX.hosted = NX.base !== "/";
+  NX.u = (p) => NX.base + String(p).replace(/^\/+/, "");
+  NX.proxied = (url) => (/^https?:\/\//.test(url) ? NX.u("proxy?url=" + encodeURIComponent(url)) : url);
 
   // Fetch JSON with a clear "unavailable" error instead of made-up content.
   NX.fetchJson = async (url, opts = {}) => {
@@ -220,7 +225,7 @@
     const info = D ? await D.info() : {};
     await NX.modal("About NexSat Desktop", `
       <p><b>NexSat Desktop</b> ${NX.esc(info.version || "")}: open, view and analyse satellite GeoTIFFs, STAC catalogues and NexSat reports, online and offline.</p>
-      <p><b>Map framework:</b> MMGIS (Multi-Mission Geographic Information System) ${NX.esc(info.mmgis || "")}, developed by NASA-AMMOS
+      <p><b>Map framework:</b> MMGIS (Multi-Mission Geographic Information System) ${NX.esc(NX.hosted ? ((window.mmgisglobal && window.mmgisglobal.version) || "") + ", served by " + location.host : info.mmgis || "")}, developed by NASA-AMMOS
       (Advanced Multi-Mission Operations System) at the Jet Propulsion Laboratory, California Institute of Technology.
       Used under the Apache License 2.0. Source: <a href="#" data-ext="https://github.com/NASA-AMMOS/MMGIS">github.com/NASA-AMMOS/MMGIS</a>.
       The MMGIS LICENSE and NOTICE files ship with this app (Help &gt; Open licences folder). NexSat Desktop is not endorsed by NASA or JPL.</p>
@@ -284,6 +289,7 @@
   }
 
   async function boot() {
+    if (NX.hosted) document.body.classList.add("nx-hosted");
     buildShell();
     document.body.classList.add("nx-panel-open");
     setupDrop();
@@ -310,6 +316,8 @@
         else if (cmd === "toggle-panel") NX.togglePanel();
       });
       NX.openDescribed(await D.pendingFiles());
+      const notice = await D.notice();
+      if (notice) NX.toast(notice, "info", 15000);
     }
     NX.ready = true;
     console.log("NexSat Desktop panel ready");

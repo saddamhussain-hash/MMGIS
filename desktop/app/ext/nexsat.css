@@ -82,3 +82,9 @@ body:not(.nx-panel-open) #nx-table { right: 0; }
 .nx-pop table { border-collapse: collapse; font-size: 12px; margin-top: 4px; } .nx-pop td, .nx-pop th { padding: 1px 6px; border-bottom: 1px solid #ddd3; text-align: left; }
 .leaflet-container.nx-drawing { cursor: crosshair !important; }
 .nx-raster { image-rendering: pixelated; }
+
+/* Hosted MMGIS (mmgis.rurtech.ai): the map shrinks to the left of the open panel instead of sitting under it. */
+body.nx-hosted.nx-panel-open #root { width: calc(100% - var(--nx-w)) !important; position: relative; }
+body.nx-hosted #mapScreen { width: auto !important; right: 0 !important; }
+/* With the map narrower the top bar has no room for RurSat's place search, so it floats just below the bar, centred on the map. */
+body.nx-hosted.nx-panel-open #rursat-locsearch { top: 52px !important; left: calc((100vw - var(--nx-w) + 40px) / 2) !important; max-width: calc(100vw - var(--nx-w) - 160px); }

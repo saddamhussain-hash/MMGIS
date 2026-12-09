@@ -1,8 +1,10 @@
 // NexSat Desktop - Electron main process.
-// Map framework: NASA-AMMOS MMGIS (Apache 2.0), served locally without a database. See docs/ARCHITECTURE.md.
+// Map framework: NASA-AMMOS MMGIS (Apache 2.0). By default the window shows RurTech's hosted MMGIS
+// (mmgis.rurtech.ai) with the NexSat panel injected; the bundled copy, served locally without a database, is the
+// offline map and the fallback when the hosted one cannot be reached. See docs/ARCHITECTURE.md.
 "use strict";
 
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell, safeStorage } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, safeStorage, protocol, net } = require("electron");
 const fs = require("fs");
 const path = require("path");
 const https = require("https");
@@ -10,6 +12,11 @@ const log = require("./log");
 const { createServer, NEXSAT_BASE } = require("./server");
 
 const APP_DIR = __dirname;
+const HOSTED_URL = process.env.NEXSAT_MMGIS_URL || "https://mmgis.rurtech.ai/?mission=Reference-Mission";
+const HOSTED_ORIGIN = new URL(HOSTED_URL).origin;
+const CHANNEL = "nexsat://app/"; // how the hosted page reaches the local server (see registerChannel)
+const PANEL_FILES = ["vendor/geotiff.js", "vendor/proj4.js", "vendor/epsg.js", "vendor/papaparse.min.js", "vendor/togeojson.umd.js",
+  "core.js", "raster.js", "stac.js", "vector.js", "smoke.js"];
 const OPENABLE = ["tif", "tiff", "geojson", "json", "csv", "gpx", "kml", "rtz", "pdf"];
 
 let mainWin = null;
@@ -18,6 +25,11 @@ let port = 0;
 let accessKey = "";
 let account = null;
 const pendingFiles = [];
+let settings = { map: "hosted" }; // "hosted" (mmgis.rurtech.ai) or "offline" (bundled MMGIS)
+let pageBase = "/";               // prefix for local URLs handed to the page: "/" offline, CHANNEL when hosted
+let notice = "";                  // one-off message for the panel, e.g. why the offline map is showing
+
+protocol.registerSchemesAsPrivileged([{ scheme: "nexsat", privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, bypassCSP: true } }]);
 
 const smokeArg = process.argv.find((a) => a.startsWith("--smoke-test"));
 const SMOKE_DIR = smokeArg ? (smokeArg.split("=")[1] || path.join(app.getPath("temp"), "nexsat-smoke")) : null;
@@ -71,6 +83,74 @@ function keyStatus() {
   return { signedIn: true, masked: log.mask(accessKey), plan: a.plan_name || a.plan || null, verified: !!account };
 }
 
+// ------------------------------------------------------------------------------------------------ settings
+function settingsFile() { return path.join(app.getPath("userData"), "settings.json"); }
+function loadSettings() { try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), "utf8")) }; } catch { /* defaults */ } }
+function saveSettings() { try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch (e) { log.warn("settings not saved", e.message); } }
+
+// ------------------------------------------------------------------------------------------------ hosted map
+// The hosted page's Content Security Policy only allows its own scripts, and it is served over https, so it cannot load
+// the panel or talk to http://127.0.0.1 itself. The panel is injected by the main process, and the page reaches the
+// local server (files, proxy, NexSat API with the key) through the private nexsat:// scheme, which only answers
+// requests from the hosted origin.
+function registerChannel() {
+  protocol.handle("nexsat", async (req) => {
+    const origin = req.headers.get("origin");
+    if (origin && origin !== HOSTED_ORIGIN) return new Response("Forbidden", { status: 403 });
+    const cors = {
+      "Access-Control-Allow-Origin": HOSTED_ORIGIN, Vary: "Origin",
+      "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Range, Content-Type, Accept",
+      "Access-Control-Expose-Headers": "Content-Range, Accept-Ranges, Content-Length, Content-Type, Content-Disposition",
+    };
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+    const u = new URL(req.url);
+    const headers = {};
+    for (const h of ["range", "content-type", "accept"]) { const v = req.headers.get(h); if (v) headers[h] = v; }
+    const body = ["GET", "HEAD"].includes(req.method) ? undefined : Buffer.from(await req.arrayBuffer());
+    try {
+      const r = await net.fetch(`http://127.0.0.1:${port}${u.pathname}${u.search}`, { method: req.method, headers, body });
+      const h = new Headers(r.headers);
+      for (const [k, v] of Object.entries(cors)) h.set(k, v);
+      return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
+    } catch (e) {
+      return new Response(JSON.stringify({ detail: "unavailable (local service)" }), { status: 502, headers: { ...cors, "Content-Type": "application/json" } });
+    }
+  });
+}
+
+let panelSource = null;
+function panelScript() {
+  if (!panelSource) {
+    const ext = path.join(APP_DIR, "ext");
+    // Each library runs with AMD/CommonJS hidden so its UMD wrapper attaches to window, as it does in the offline map.
+    const wrap = (f) => `;(function(define, module, exports){\n${fs.readFileSync(path.join(ext, f), "utf8")}\n}).call(window);`;
+    panelSource = PANEL_FILES.map((f) => (f.startsWith("vendor/") ? wrap(f) : fs.readFileSync(path.join(ext, f), "utf8"))).join("\n");
+  }
+  return `window.NEXSAT_BASE=${JSON.stringify(CHANNEL)};\n` + panelSource;
+}
+
+async function injectPanel() {
+  const wc = mainWin.webContents;
+  await wc.insertCSS(fs.readFileSync(path.join(APP_DIR, "ext", "nexsat.css"), "utf8"));
+  await wc.executeJavaScript(panelScript() + "\n;0", true);
+  log.info("NexSat panel injected into", HOSTED_ORIGIN);
+}
+
+function loadMap() {
+  if (settings.map === "offline") { pageBase = "/"; mainWin.loadURL(`http://127.0.0.1:${port}/`); }
+  else { pageBase = CHANNEL; mainWin.loadURL(HOSTED_URL); }
+  buildMenu();
+}
+
+function fallBackOffline(reason) {
+  if (pageBase === "/") return;
+  log.warn("hosted MMGIS unavailable, showing the offline map:", reason);
+  notice = `${new URL(HOSTED_URL).host} is unavailable (${reason}), so the offline map is showing. View > Map source switches back.`;
+  pageBase = "/";
+  mainWin.loadURL(`http://127.0.0.1:${port}/`);
+}
+
 // ------------------------------------------------------------------------------------------------ window
 function createWindow() {
   mainWin = new BrowserWindow({
@@ -81,18 +161,28 @@ function createWindow() {
     webPreferences: { preload: path.join(APP_DIR, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
   });
   const base = `http://127.0.0.1:${port}/`;
+  const inApp = (url) => url.startsWith(base) || url.startsWith(HOSTED_ORIGIN + "/");
   mainWin.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url) && !url.startsWith(base)) shell.openExternal(url);
+    if (/^https?:\/\//.test(url) && !inApp(url)) shell.openExternal(url);
     return { action: "deny" };
   });
   mainWin.webContents.on("will-navigate", (e, url) => {
-    if (!url.startsWith(base)) { e.preventDefault(); if (/^https?:\/\//.test(url)) shell.openExternal(url); }
+    if (!inApp(url)) { e.preventDefault(); if (/^https?:\/\//.test(url)) shell.openExternal(url); }
+  });
+  mainWin.webContents.on("did-fail-load", (_e, code, desc, url, isMain) => {
+    if (isMain && code !== -3 && url.startsWith(HOSTED_ORIGIN)) fallBackOffline(desc || `error ${code}`);
+  });
+  mainWin.webContents.on("did-finish-load", () => {
+    const url = mainWin.webContents.getURL();
+    if (!url.startsWith(HOSTED_ORIGIN + "/")) return;
+    mainWin.webContents.executeJavaScript("!!window.mmgisglobal")
+      .then((isMmgis) => (isMmgis ? injectPanel() : fallBackOffline("the page is not MMGIS")))
+      .catch((e) => fallBackOffline(e.message));
   });
   mainWin.webContents.on("console-message", (e) => {
     if (SMOKE_DIR && (e.level === "error" || e.level === "warning")) log.warn("renderer", e.level, String(e.message).slice(0, 400));
   });
-  mainWin.loadURL(base);
-  buildMenu();
+  loadMap();
 }
 
 function send(ch, payload) { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send(ch, payload); }
@@ -101,7 +191,7 @@ function describe(file) {
   const st = fs.statSync(file);
   const ext = path.extname(file).slice(1).toLowerCase();
   const token = server.registerFile(file);
-  return { name: path.basename(file), ext, size: st.size, token, url: `/local/${token}/${encodeURIComponent(path.basename(file))}` };
+  return { name: path.basename(file), ext, size: st.size, token, url: `${pageBase}local/${token}/${encodeURIComponent(path.basename(file))}` };
 }
 
 function openFiles(paths) {
@@ -125,6 +215,12 @@ function buildMenu() {
     ] },
     { label: "View", submenu: [
       { label: "NexSat panel", accelerator: "CmdOrCtrl+B", click: () => send("menu", "toggle-panel") },
+      { label: "Map source", submenu: [
+        { label: `Hosted MMGIS (${new URL(HOSTED_URL).host})`, type: "radio", checked: settings.map !== "offline",
+          click: () => { settings.map = "hosted"; saveSettings(); notice = ""; loadMap(); } },
+        { label: "Offline map (bundled MMGIS)", type: "radio", checked: settings.map === "offline",
+          click: () => { settings.map = "offline"; saveSettings(); notice = ""; loadMap(); } },
+      ] },
       { role: "reload" }, { role: "toggleDevTools" }, { type: "separator" },
       { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" },
     ] },
@@ -224,6 +320,7 @@ ipcMain.handle("app:info", () => ({
 
 ipcMain.handle("app:open-external", (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
 ipcMain.handle("app:pending-files", () => openFiles(pendingFiles.splice(0)));
+ipcMain.handle("app:notice", () => { const n = notice; notice = ""; return n; });
 ipcMain.handle("smoke:config", () => (SMOKE_DIR ? { dir: SMOKE_DIR } : null));
 
 ipcMain.handle("smoke:write", (_e, { name, text }) => {
@@ -260,6 +357,10 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(async () => {
     log.init(path.join(app.getPath("userData"), "logs"));
+    loadSettings();
+    if (process.argv.includes("--offline-map")) settings.map = "offline"; // this run only, not saved
+    if (process.argv.includes("--hosted-map")) settings.map = "hosted";
+    registerChannel();
     accessKey = loadKey();
     if (accessKey) {
       log.addSecret(accessKey);

@@ -50,3 +50,25 @@ and is not needed for display, statistics and indices at screen resolution).
   geodataset uploads, login) are switched off in the bundled config.
 - Analysis runs at display resolution for statistics and histograms (overview levels of the
   COG); the pixel inspector reads full-resolution values.
+
+## Hosted MMGIS (since 0.2.0)
+
+RurTech already runs MMGIS at https://mmgis.rurtech.ai (MMGIS 5.2.18, Leaflet 1.5.1, with its own database and
+missions), so the app now opens that site and adds the NexSat panel to it, instead of always using the bundled copy.
+
+- **Panel injection.** The site's Content Security Policy only allows its own scripts, so the page cannot load the panel
+  from the app. After each load the main process checks that the page is MMGIS (`window.mmgisglobal`), then adds the
+  panel's CSS with `insertCSS` and its scripts with `executeJavaScript`. The libraries run with AMD/CommonJS hidden so
+  each attaches to `window`, exactly as in the bundled page.
+- **Reaching local services.** The page is https and its CSP limits connections, so it cannot use the local
+  127.0.0.1 server directly. The app registers a private `nexsat://` scheme (secure, fetch, CORS, streaming, CSP
+  bypass) that forwards to the local server: local files with Range requests, the allowlisted proxy and the NexSat
+  API with the key. It answers only requests whose origin is the hosted site. The key still never reaches the page.
+  The panel builds every local URL with `NX.u()`, which gives `nexsat://app/...` on the hosted page and `/...` offline.
+- **Bridge.** The preload exposes `window.nexsatDesktop` only to the local server and the hosted origin.
+- **Layout.** On the hosted page the MMGIS root narrows by the panel width while the panel is open, so the site's top
+  bar, time bar and right-hand controls are not covered. RurSat's place search floats just under the top bar.
+- **Fallback.** If the hosted page fails to load or is not MMGIS, the app loads the bundled MMGIS and tells the user
+  why. The bundled copy stays in the installer for this and for offline work.
+- **Known limit.** Opening MMGIS's Globe split while the panel is open places the globe behind the panel; close the
+  panel (Ctrl+B) to use the globe.

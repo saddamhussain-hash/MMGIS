@@ -4,3 +4,4 @@ vendor/
 app/mmgis/
 app/ext/vendor/
 *.log
+app/licences/

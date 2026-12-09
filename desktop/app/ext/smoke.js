@@ -103,7 +103,7 @@
         return { accepted: r.ok, reason: r.reason, signedInBefore: before.signedIn, signedInAfter: after.signedIn };
       });
       await step("NexSat API collections", async () => {
-        const r = await NX.fetchJson("/nexsat-api/api/collections");
+        const r = await NX.fetchJson(NX.u("nexsat-api/api/collections"));
         return { collections: r.filter((c) => c.id !== "planet-skysat").map((c) => c.id) };
       });
       out.finished = new Date().toISOString();

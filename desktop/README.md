@@ -1,8 +1,15 @@
 # NexSat Desktop
 
 Windows desktop app for NexSat users: open, view and analyse satellite GeoTIFFs, browse STAC catalogues and open
-NexSat reports and outputs, online and offline. The map framework is **MMGIS** by NASA-AMMOS (Apache License 2.0),
-run locally without its server database. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for why it is built this way.
+NexSat reports and outputs, online and offline. The map framework is **MMGIS** by NASA-AMMOS (Apache License 2.0).
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for why it is built this way.
+
+**Map source.** The window shows RurTech's hosted MMGIS, https://mmgis.rurtech.ai (mission `Reference-Mission`), with
+the NexSat panel added on the right; the map narrows to make room for the panel. A copy of MMGIS is also bundled
+and runs locally without a database: it is the offline map, and the app switches to it by itself (and says so) when
+mmgis.rurtech.ai cannot be reached. View > Map source chooses between them; the choice is remembered. For one run,
+`--offline-map` or `--hosted-map` overrides it, and the `NEXSAT_MMGIS_URL` environment variable points the app at
+another MMGIS address.
 
 Installer: `dist/NexSat-Desktop-Setup-<version>.exe` (per-user NSIS installer, **not code-signed yet**, so Windows
 SmartScreen shows "unknown publisher": choose More info > Run anyway).
@@ -15,7 +22,7 @@ SmartScreen shows "unknown publisher": choose More info > Run anyway).
 | Catalogues | Earth Search (Sentinel-2 L2A, Landsat C2 L2), Microsoft Planetary Computer (Sentinel-2, Landsat, Sentinel-1 RTC; assets signed automatically), NexSat (`/api/search`, XYZ tiles with every NexSat render, clipped GeoTIFF downloads via `/api/clip`). Search by drawn box or map view, dates and cloud cover; footprints on the map; Preview opens the scene's COG straight from the cloud for the searched area; Open bands loads blue, green, red, NIR and SWIR for analysis. |
 | Reports and outputs | PDF reports (own window, Chromium viewer), GeoJSON (mine checks, field analyses), CSV with lat/lon or WKT columns (ship detections and similar), GPX, KML and RTZ routes. Each shows on the map with a sortable, filterable attribute table (click a row to zoom) and Save CSV. |
 | NexSat sign-in | Paste the access key from the platform. It is checked with `/api/account`, stored encrypted for the Windows user (DPAPI via Electron safeStorage), added to NexSat requests by the main process (the web page never holds it), and masked in logs. |
-| MMGIS tools | Layers, Legend, Info, Measure and Identifier from MMGIS on the left toolbar; Esri basemaps (online) and Natural Earth country borders (offline). |
+| MMGIS tools | Hosted map: the tools and layers configured on mmgis.rurtech.ai. Offline map: Layers, Legend, Info, Measure and Identifier, Esri basemaps (online) and Natural Earth country borders (offline). |
 
 Satellite-derived values (indices, statistics, class shares, areas) are labelled as estimates. When a catalogue or
 NexSat is unreachable the app says it is unavailable and shows no numbers in its place.

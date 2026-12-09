@@ -1,7 +1,7 @@
 {
   "name": "nexsat-desktop",
   "productName": "NexSat Desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "NexSat Desktop: view and analyse satellite GeoTIFFs, STAC catalogues and NexSat reports. Map framework: NASA-AMMOS MMGIS (Apache 2.0).",
   "author": "RurTech",
   "license": "Apache-2.0",

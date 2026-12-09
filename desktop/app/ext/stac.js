@@ -104,7 +104,7 @@
     try {
       let items;
       if (src === "nexsat") {
-        const r = await NX.fetchJson("/nexsat-api/api/search", { method: "POST", body: JSON.stringify({ bbox, geometry: S.aoi ? bboxGeom(b) : undefined, start: d0, end: d1, collections: [col], max_cloud: cloud }) });
+        const r = await NX.fetchJson(NX.u("nexsat-api/api/search"), { method: "POST", body: JSON.stringify({ bbox, geometry: S.aoi ? bboxGeom(b) : undefined, start: d0, end: d1, collections: [col], max_cloud: cloud }) });
         items = (r.scenes || []).filter((s) => s.collection !== "planet-skysat").map((s) => ({ kind: "nexsat", scene: s, id: s.id, collection: s.collection, date: s.date, datetime: s.datetime, cloud: s.cloud, geometry: s.geometry, thumb: s.thumbnail, platform: s.platform, cover: s.cover }));
         const errs = Object.keys(r.errors || {});
         if (errs.length) NX.toast("Unavailable right now on NexSat: " + errs.join(", ") + ". No results are shown for them.", "warn", 8000);
@@ -209,7 +209,7 @@
     q.set("url", r.url || s.url);
     for (const [k, v] of Object.entries(r)) { if (k === "index" || k === "url" || k === "label") continue; (Array.isArray(v) ? v : [v]).forEach((x) => q.append(k, x)); }
     q.set("tilesize", "512");
-    return `/nexsat-api/${s.tiler}/tiles/WebMercatorQuad/{z}/{x}/{y}.png?` + q.toString().replace(/%7B/g, "{").replace(/%7D/g, "}");
+    return NX.base + `nexsat-api/${s.tiler}/tiles/WebMercatorQuad/{z}/{x}/{y}.png?` + q.toString().replace(/%7B/g, "{").replace(/%7D/g, "}");
   }
 
   S.showNexsatTiles = (r, rk) => {
@@ -254,7 +254,7 @@
     NX.busy(true, "NexSat is clipping the scene");
     let resp;
     try {
-      resp = await fetch("/nexsat-api/api/clip", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scene: r.scene, product, geometry: bboxGeom(S.aoi) }) });
+      resp = await fetch(NX.u("nexsat-api/api/clip"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scene: r.scene, product, geometry: bboxGeom(S.aoi) }) });
     } catch { NX.busy(false); throw new Error("NexSat is unavailable (no connection)."); }
     if (!resp.ok) {
       NX.busy(false);
@@ -300,7 +300,7 @@
     if (S.source === "nexsat") {
       sel.innerHTML = `<option>Loading...</option>`;
       try {
-        const r = await NX.fetchJson("/nexsat-api/api/collections");
+        const r = await NX.fetchJson(NX.u("nexsat-api/api/collections"));
         cols = r.filter((c) => c.id !== "planet-skysat").map((c) => [c.id, c.label]);
         note.textContent = NX.account.signedIn ? "Signed in: tiles and downloads use your NexSat key." : "Not signed in: search and tiles work; downloads use the anonymous allowance.";
       } catch (e) {
