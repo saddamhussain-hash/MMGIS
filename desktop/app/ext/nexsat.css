@@ -101,6 +101,11 @@ details.nx-box > summary { cursor: pointer; list-style-position: inside; } detai
 .nx-msg-note, .nx-msg-wait { align-self: stretch; max-width: 100%; background: transparent; border: 1px dashed var(--nx-line); color: var(--nx-mut); font-size: 12px; }
 #nx-a-in { resize: vertical; font-family: inherit; }
 
+.nx-src { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--nx-line); }
+.nx-src:first-of-type { border-top: 0; }
+.nx-src b { display: block; font-weight: 600; } .nx-src small { display: block; color: var(--nx-mut); font-size: 11.5px; line-height: 1.35; }
+.nx-src .nx-btn { flex: none; }
+
 /* Native MMGIS tool mode: the panel lives inside MMGIS's own tool panel instead of floating over the page. */
 body.nx-embed #nx-toggle { display: none; }
 body.nx-embed #nx-panel { display: none; }

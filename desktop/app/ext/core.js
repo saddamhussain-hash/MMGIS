@@ -81,14 +81,14 @@
   });
 
   // ---------------------------------------------------------------------------------------------- the panel
-  const TABS = [["files", "Files"], ["raster", "Raster"], ["stac", "Catalogue"], ["server", "Tools"], ["agent", "Agent"], ["reports", "Reports"]];
+  const TABS = [["layers", "Add layers"], ["files", "Files"], ["raster", "Raster"], ["stac", "Catalogue"], ["server", "Tools"], ["agent", "Agent"], ["reports", "Reports"]];
 
   function buildShell() {
     const shell = NX.el(`<div id="nx-root">
       <button id="nx-toggle" title="NexSat panel (Ctrl+B)">NexSat</button>
       <aside id="nx-panel" class="open">
         <header id="nx-head">
-          <div class="nx-brand"><span class="nx-logo"></span><div><b>NexSat Desktop</b><small>Satellite data and NexSat server tools</small></div></div>
+          <div class="nx-brand"><span class="nx-logo"></span><div><b>NexSat</b><small>Satellite intelligence on your desktop</small></div></div>
           <button id="nx-account" class="nx-chip" title="NexSat access key">Sign in</button>
         </header>
         <nav id="nx-tabs">${TABS.map(([k, l]) => `<button data-tab="${k}">${l}</button>`).join("")}</nav>
@@ -124,8 +124,10 @@
     document.body.classList.add("nx-panel-open");
   };
   // Native-tool mode: an MMGIS tool mounts the panel into #toolPanel and names the tabs it owns.
-  const TOOL_OF = { files: "NexSatFiles", reports: "NexSatFiles", raster: "NexSatRaster", stac: "NexSatCatalogue", server: "NexSatServer", agent: "NexSatServer" };
+  const TOOL_OF = { layers: "NexSatFiles", files: "NexSatFiles", reports: "NexSatFiles", raster: "NexSatRaster", stac: "NexSatCatalogue", server: "NexSatServer", agent: "NexSatServer" };
   NX.mount = (host, tabs) => {
+    // The compiled Files tool names two tabs; Add layers belongs with them and comes first.
+    if (tabs.includes("files") && !tabs.includes("layers")) tabs = ["layers", ...tabs];
     const p = NX.$("#nx-panel");
     host.appendChild(p);
     p.classList.add("open");
@@ -365,7 +367,8 @@
     NX.L = window.L;
     NX.files.init(); NX.raster.init(); NX.stac.init(); NX.reports.init();
     if (NX.server) NX.server.init();
-    if (NX.embed) NX.activeTab = "files"; else NX.showTab("files");
+    if (NX.layers) NX.layers.init();
+    if (NX.embed) NX.activeTab = "layers"; else NX.showTab("layers");
     setTimeout(() => NX.map.invalidateSize(), 300);
     if (D) {
       NX.renderAccount(await D.keyStatus());

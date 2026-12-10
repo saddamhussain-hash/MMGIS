@@ -10,3 +10,8 @@ libraries under their own licences; the bundle's LICENSE file and PostGIS's COPY
   Source: https://postgis.net/source/ (postgis-3.7.0.tar.gz)
 
 NexSat Desktop and MMGIS talk to this database only over a local network connection; they do not link to it.
+
+Natural Earth
+
+`app/data/natural-earth-land.geojson` is the 1:50m land layer from Natural Earth (naturalearthdata.com), with
+coordinates rounded. Natural Earth is in the public domain. Land only; no political boundaries are included.

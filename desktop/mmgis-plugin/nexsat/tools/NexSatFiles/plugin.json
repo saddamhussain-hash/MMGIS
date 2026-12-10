@@ -4,9 +4,9 @@
     "type": "tool",
     "name": "NexSatFiles",
     "defaultIcon": "folder-open-outline",
-    "description": "Open local GeoTIFF, GeoJSON, CSV, GPX, KML, RTZ and PDF files as map layers and reports.",
+    "description": "Add layers from basemaps, NASA daily imagery, NexSat and public feeds or an address, and open local GeoTIFF, GeoJSON, CSV, GPX, KML, RTZ and PDF files.",
     "descriptionFull": {
-        "title": "Open local GeoTIFF, GeoJSON, CSV, GPX, KML, RTZ and PDF files as map layers and reports. Runs inside the NexSat Desktop app. Satellite-derived values are estimates.",
+        "title": "Add layers from basemaps, NASA daily imagery, NexSat and public feeds or an address, and open local GeoTIFF, GeoJSON, CSV, GPX, KML, RTZ and PDF files. Runs inside the NexSat Desktop app. Satellite-derived values are estimates.",
         "example": {}
     },
     "hasVars": false,

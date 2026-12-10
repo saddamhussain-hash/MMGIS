@@ -11,7 +11,10 @@ const { spawn, spawnSync } = require("child_process");
 
 // Folders of the MMGIS tree the server needs at run time. They stay read-only in the install folder and are linked
 // into a working folder in the user's profile, so that the one folder MMGIS writes to (Missions) survives upgrades.
-const LINKED = ["API", "scripts", "build", "configure", "public", "views", "plugins", "blueprints", "spice",
+// API is copied, not linked: MMGIS writes its own log files inside it, and the install folder can be read-only
+// (an install for all users in Program Files).
+const COPIED = ["API"];
+const LINKED = ["scripts", "build", "configure", "public", "views", "plugins", "blueprints", "spice",
   "adjacent-servers", "private", "docs", "node_modules"];
 
 // A fixed port keeps the page's origin, and so MMGIS's saved preferences, the same from one start to the next.
@@ -94,7 +97,37 @@ function create({ mmgisDir, pgDir, dataDir, log, secrets }) {
         if (fs.readlinkSync(link).replace(/[\\/]+$/, "").toLowerCase() === target.toLowerCase()) continue;
         fs.rmdirSync(link); // removes the link only, never what it points to
       } else if (st) continue; // a real folder someone put there: leave it alone
-      fs.symlinkSync(target, link, "junction");
+      // Windows can report "already exists" for a link it has just replaced; what counts is where the link points.
+      const same = () => { try { return fs.readlinkSync(link).replace(/[\\/]+$/, "").toLowerCase() === target.toLowerCase(); } catch { return false; } };
+      for (let i = 0; i < 5 && !same(); i++) {
+        try { fs.symlinkSync(target, link, "junction"); }
+        catch (e) { if (same()) break; try { fs.rmdirSync(link); } catch { /* gone */ } await new Promise((r) => setTimeout(r, 300)); if (i === 4) throw e; }
+      }
+    }
+    for (const name of COPIED) {
+      const target = path.join(mmgisDir, name), copy = path.join(workDir, name);
+      let st = null;
+      try { st = fs.lstatSync(copy); } catch { /* not there yet */ }
+      if (st && st.isSymbolicLink()) fs.rmdirSync(copy); // the link an earlier version made; removes the link only
+      // A fresh copy beside the old one, then a swap: overwriting in place fails on files Windows marks read-only.
+      const fresh = copy + ".new", old = copy + ".old";
+      const wipe = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); } catch { /* cleared next time */ } };
+      const copyTree = (from, to) => {
+        fs.mkdirSync(to, { recursive: true });
+        for (const e of fs.readdirSync(from, { withFileTypes: true })) {
+          const a = path.join(from, e.name), b = path.join(to, e.name);
+          if (e.isDirectory()) { if (e.name !== "logs") copyTree(a, b); }
+          else { fs.copyFileSync(a, b); try { fs.chmodSync(b, 0o666); } catch { /* stays as copied */ } }
+        }
+      };
+      wipe(fresh); wipe(old);
+      copyTree(target, fresh);
+      const logs = path.join(copy, "logs");
+      if (fs.existsSync(logs)) { try { fs.renameSync(logs, path.join(fresh, "logs")); } catch { /* new log folder below */ } }
+      if (fs.existsSync(copy)) fs.renameSync(copy, old);
+      fs.renameSync(fresh, copy);
+      wipe(old);
+      fs.mkdirSync(path.join(copy, "logs"), { recursive: true });
     }
     fs.copyFileSync(path.join(mmgisDir, "package.json"), path.join(workDir, "package.json"));
   }

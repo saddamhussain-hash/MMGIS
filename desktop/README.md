@@ -14,7 +14,16 @@ another MMGIS address.
 Installer: `dist/NexSat-Desktop-Setup-<version>.exe` (per-user NSIS installer, **not code-signed yet**, so Windows
 SmartScreen shows "unknown publisher": choose More info > Run anyway).
 
-## Full MMGIS on the desktop (0.4.0)
+## NexSat look and the layer browser (0.5.0)
+
+The app opens on a map called NexSat, with NexSat's name, logo and colours. Open the NexSat Files tool and its first
+tab, **Add layers**, to choose what goes on the map, in the way a desktop GIS data source browser works: NASA basemaps,
+NASA daily imagery and gases, NexSat feeds (India official mines, world mine atlas, fires, cyclones, ships), public
+earthquake feeds, or any XYZ tile, WMS or GeoJSON address. Each one becomes a normal layer in the Layers list and is
+saved in the map. Background maps are NASA GIBS only (public domain, about 500 m per pixel at best); street-level
+background maps are not included yet. A feed that does not answer is shown as unavailable.
+
+## Full MMGIS on the desktop (since 0.4.0)
 
 NexSat Desktop runs the **complete MMGIS** on the PC: the real MMGIS server, a private PostgreSQL with PostGIS, and the
 Configure page. Missions, layers, tools, Draw, geodatasets, users and websockets work as they do on an MMGIS server, and

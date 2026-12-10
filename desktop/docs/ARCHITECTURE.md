@@ -160,3 +160,29 @@ remote mission's configuration into the local MMGIS; files stored on the remote 
 Installer 0.4.0: 483 MB (0.3.0 was 148 MB); 1.66 GB installed. MMGIS's server dependencies (about 35,000 files) and PostgreSQL are most of it, and those many small files make installation slow: about 10 minutes on the test PC. First start takes about 1 to 3 minutes (database creation, Reference Mission); later starts about 30 seconds. The
 install folder must be writable by the user (the default per-user location is), because MMGIS writes its logs beside
 its code. The database listens only on 127.0.0.1 with a random password; MMGIS listens only on 127.0.0.1.
+
+## NexSat branding and the layer browser (since 0.5.0)
+
+The app opens on a map called **NexSat**, not on MMGIS's Reference Mission. It is an ordinary MMGIS mission, created on
+first run through MMGIS's API, that carries NexSat's name, logo and colours (the mission's `look` settings), a NASA
+basemap, and a first set of feeds (India official mines, earthquakes, cyclones, world mine atlas). The window title and
+menus say NexSat; MMGIS is credited in About.
+
+**Add layers** works like the data source browser of a desktop GIS: the user picks what they want from basemaps, NASA
+daily imagery and gases, NexSat feeds and public feeds, or types the address of XYZ tiles, a WMS service or a GeoJSON
+file. Each choice becomes an ordinary MMGIS layer: it appears in the Layers tool with visibility and opacity, and is
+saved into the mission through MMGIS's `addLayer` route, so it is there on the next start. Remove takes it out again.
+
+- NexSat feeds are served to the map on `http://127.0.0.1:47833/nexsat-api/...` by the app's helper server, which adds
+  the sign-in. Only the local MMGIS origin is allowed to read them.
+- A feed that does not answer is shown as unavailable; nothing is filled in.
+- **Basemap licences.** Only sources that are clean for commercial use are offered: NASA GIBS (public domain). The
+  OpenStreetMap tile server, Esri, CARTO and OpenTopoMap are not used, and an earlier build's basemaps from those
+  providers are removed from the NexSat map on start. NASA basemaps stop at about 500 m per pixel; sharper background
+  maps (Google Map Tiles through the NexSat server, OpenFreeMap vector tiles) are not wired in yet.
+- Add layers currently lives in the NexSat Files tool (first tab). A separate toolbar button needs MMGIS to be
+  recompiled, which failed on the build PC for lack of memory.
+- An offline land outline from Natural Earth (public domain, land only, no political borders) sits in the NexSat map's
+  own folder, so the map is not empty without internet.
+- MMGIS's `API` folder is copied (not linked) into the working folder in the user's profile, because MMGIS writes its
+  log files there and an all-users install under Program Files is read-only.

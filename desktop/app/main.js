@@ -20,7 +20,7 @@ const HOSTED_URL = process.env.NEXSAT_MMGIS_URL || "https://mmgis.rurtech.ai/?mi
 const HOSTED_ORIGIN = new URL(HOSTED_URL).origin;
 const CHANNEL = "nexsat://app/"; // how the hosted page reaches the local server (see registerChannel)
 const PANEL_FILES = ["vendor/geotiff.js", "vendor/proj4.js", "vendor/epsg.js", "vendor/papaparse.min.js", "vendor/togeojson.umd.js",
-  "core.js", "raster.js", "stac.js", "vector.js", "tools.js", "smoke.js"];
+  "core.js", "raster.js", "stac.js", "vector.js", "tools.js", "layers.js", "smoke.js"];
 const OPENABLE = ["tif", "tiff", "geojson", "json", "csv", "gpx", "kml", "rtz", "pdf"];
 
 let mainWin = null;
@@ -201,7 +201,7 @@ async function ensureLocal() {
       mainWin.webContents.executeJavaScript(`(document.getElementById("s")||{}).textContent=${JSON.stringify("MMGIS: " + p)};0`).catch(() => {});
   });
   const done = await local.bootstrap(stackInfo.setupCode);
-  if (done.created.length) notice = `The local MMGIS is ready. ${done.created.join(", ")} was created as a starting point; MMGIS > Configure manages missions, layers and tools.`;
+  if (done.created.length) notice = "NexSat is ready. Add layers picks the feeds you want; Workspace > Configure manages maps, layers and tools.";
   return stackInfo;
 }
 
@@ -211,7 +211,7 @@ async function showLocal(pathAndQuery) {
     if (!(stackInfo && stack && stack.running())) await mainWin.loadURL(startingPage());
     await ensureLocal();
     buildMenu();
-    await mainWin.loadURL(stackInfo.url + (pathAndQuery || (SMOKE_DIR ? "/?mission=Reference-Mission" : "/")));
+    await mainWin.loadURL(stackInfo.url + (pathAndQuery || "/?mission=" + localModule.HOME_MISSION));
   } catch (e) {
     if (/ERR_ABORTED|-3\b/.test(String(e.message))) return;
     log.error("local MMGIS did not start:", e.message);
@@ -280,6 +280,8 @@ function createWindow() {
   mainWin.webContents.on("console-message", (e) => {
     if (SMOKE_DIR && (e.level === "error" || e.level === "warning")) log.warn("renderer", e.level, String(e.message).slice(0, 400));
   });
+  // The window is NexSat's; the page underneath names itself after its mission.
+  mainWin.on("page-title-updated", (e, title) => { e.preventDefault(); mainWin.setTitle(/nexsat/i.test(title) ? title : "NexSat Desktop - " + title.replace(/^MMGIS\s*/i, "").replace(/^[-: ]+/, "")); });
   loadMap();
 }
 
@@ -312,7 +314,7 @@ function buildMenu() {
       { role: "quit", label: "Exit" },
     ] },
     { label: "View", submenu: [
-      { label: "NexSat panel", accelerator: "CmdOrCtrl+B", click: () => send("menu", "toggle-panel") },
+      { label: "Add layers", accelerator: "CmdOrCtrl+B", click: () => send("menu", "toggle-panel") },
       { label: "Map source", submenu: [
         { label: "Local MMGIS (this PC)", type: "radio", checked: mode() === "local", enabled: !!(stack && stack.available()),
           click: () => { settings.map = "local"; saveSettings(); notice = ""; loadMap(); } },
@@ -324,8 +326,9 @@ function buildMenu() {
       { role: "reload" }, { role: "toggleDevTools" }, { type: "separator" },
       { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" },
     ] },
-    { label: "MMGIS", submenu: [
-      { label: "Missions (map)", enabled: !!(stack && stack.available()), click: () => showLocal("/") },
+    { label: "Workspace", submenu: [
+      { label: "NexSat map", enabled: !!(stack && stack.available()), click: () => showLocal() },
+      { label: "All maps (missions)", enabled: !!(stack && stack.available()), click: () => showLocal("/") },
       { label: "Configure (missions, layers, tools)", accelerator: "CmdOrCtrl+Shift+C", enabled: !!(stack && stack.available()), click: () => showLocal("/configure") },
       { label: "API documentation", enabled: !!(stack && stack.available()), click: () => showLocal("/api-docs") },
       { type: "separator" },
@@ -394,7 +397,7 @@ async function importDialog() {
 }
 
 ipcMain.on("app:trusted", (e, origin) => { e.returnValue = trustedOrigin(origin); });
-ipcMain.handle("mmgis:info", () => ({ showing, mode: mode(), remoteUrl: remoteUrl(), localUrl: localOrigin(), localAvailable: !!(stack && stack.available()) }));
+ipcMain.handle("mmgis:info", () => ({ feedBase: `http://127.0.0.1:${port}/nexsat-api/`, showing, mode: mode(), remoteUrl: remoteUrl(), localUrl: localOrigin(), localAvailable: !!(stack && stack.available()) }));
 ipcMain.handle("mmgis:connect", (_e, url) => connect(String(url || "")));
 ipcMain.handle("mmgis:open", (_e, what) => { if (what === "configure") showLocal("/configure"); else if (what === "local") { settings.map = "local"; saveSettings(); loadMap(); } return true; });
 
@@ -542,6 +545,7 @@ async function localSelfTest(code) {
   await step("local MMGIS: new mission shows its layer on the map", async () => {
     await wc.loadURL(stackInfo.url + "/?mission=" + t.mission);
     if (!(await wait("!!(window.mmgisAPI && window.mmgisAPI.map && window.NX && window.NX.ready === true)", 60000))) throw new Error("the map did not start");
+    await new Promise((r) => setTimeout(r, 2500));
     const n = await wc.executeJavaScript(`(function(){var n=0;window.mmgisAPI.map.eachLayer(function(l){if(l.feature&&l.feature.properties&&l.feature.properties.name==="Self test point")n++;});return n;})()`);
     if (!n) throw new Error("the layer's feature is not on the map");
     await shot("12-new-mission-map.png");
@@ -553,6 +557,27 @@ async function localSelfTest(code) {
     await new Promise((res) => setTimeout(res, 1200));
     await shot("13-nexsat-tool.png");
     return r;
+  });
+  await step("NexSat map: branding, feeds and the Add layers tool", async () => {
+    const home = localModule.HOME_MISSION;
+    await wc.loadURL(stackInfo.url + "/?mission=" + home);
+    if (!(await wait("!!(window.mmgisAPI && window.mmgisAPI.map && window.NX && window.NX.ready === true)", 60000))) throw new Error("the NexSat map did not start");
+    if (!(await wait(`(function(){var n=0;window.mmgisAPI.map.eachLayer(function(l){if(l.feature&&l.feature.properties&&l.feature.properties.src)n++;});return n>300;})()`, 60000))) throw new Error("the India mines feed drew no features");
+    const info = await wc.executeJavaScript(`(function(){var n=0;window.mmgisAPI.map.eachLayer(function(l){if(l.feature)n++;});
+      return {title:document.title,logo:!!document.querySelector('img[src*="nexsat-logo"]'),text:document.body.innerText.slice(0,400),features:n};})()`);
+    if (!/NexSat/.test(info.title)) throw new Error("page title is " + info.title);
+    await wc.executeJavaScript(`window.ToolController_.openTool("NexSatFiles");0`);
+    if (!(await wait(`!!document.querySelector("#toolPanel .nexsatToolHost #nx-tab-layers.active [data-add]")`, 20000))) throw new Error("the Add layers tool did not open");
+    const name = "Earthquakes past day";
+    await wc.executeJavaScript(`(function(){var c=window.NX.layers._catalogue,it;c.forEach(function(g){g.items.forEach(function(i){if(i.name.indexOf("past day")>0)it=i;});});return window.NX.layers.add(it.make());})()`);
+    const cfg = await local.api("/api/configure/get?mission=" + home);
+    const flat = []; (function walk(a) { for (const l of a) { flat.push(l); if (l.sublayers) walk(l.sublayers); } })(cfg.layers || []);
+    const saved = flat.find((l) => l.name === name);
+    if (!saved) throw new Error("the added layer was not saved in the mission");
+    await new Promise((r) => setTimeout(r, 2500));
+    await shot("14-nexsat-map-add-layers.png");
+    await wc.executeJavaScript(`window.NX.layers.remove(${JSON.stringify(name)}, ${JSON.stringify(saved.uuid)})`);
+    return `title "${info.title}", logo ${info.logo ? "shown" : "not found"}, ${info.features} features drawn, layer added, saved and removed`;
   });
   await step("local MMGIS: websocket connects", async () => {
     const ok = await wc.executeJavaScript(`new Promise(function(res){try{var w=new WebSocket(location.origin.replace("http","ws")+"/");w.onopen=function(){w.close();res(true)};w.onerror=function(){res(false)};setTimeout(function(){res(false)},8000)}catch(e){res(false)}})`);
@@ -594,7 +619,7 @@ if (!app.requestSingleInstanceLock()) {
       dataDir: path.join(app.getPath("userData"), "local-mmgis"), log, secrets,
     });
     local = localModule.create({ fetcher: (u, o) => session.defaultSession.fetch(u, o), remoteFetch: (u) => net.fetch(u, { credentials: "omit" }),
-      getBase: () => localOrigin(), secrets, log });
+      getBase: () => localOrigin(), getMissionsDir: () => stackInfo.missionsDir, getFeedBase: () => `http://127.0.0.1:${port}/nexsat-api/`, secrets, log });
     registerChannel();
     accessKey = loadKey();
     if (accessKey) {
@@ -603,7 +628,7 @@ if (!app.requestSingleInstanceLock()) {
     }
     auth = authModule.create(path.join(app.getPath("userData"), "account.bin"));
     auth.restore().then(async (s) => { if (s) { await adoptAccount(); send("key:changed", keyStatus()); } });
-    server = createServer({ appDir: APP_DIR, getKey: () => accessKey, getBearer: () => auth.bearer() });
+    server = createServer({ appDir: APP_DIR, getKey: () => accessKey, getBearer: () => auth.bearer(), allowOrigin: () => localOrigin() });
     port = await server.listen();
     log.info(`NexSat Desktop ${app.getVersion()} started; local server on 127.0.0.1:${port}`);
     const args = process.argv.slice(app.isPackaged ? 1 : 2).filter((a) => !a.startsWith("-") && a !== "." && fs.existsSync(a));

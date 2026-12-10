@@ -34,7 +34,7 @@ const MIME = {
   ".txt": "text/plain; charset=utf-8", ".xml": "application/xml", ".glb": "model/gltf-binary", ".pbf": "application/x-protobuf",
 };
 
-function createServer({ appDir, getKey, getBearer }) {
+function createServer({ appDir, getKey, getBearer, allowOrigin }) {
   const mmgisDir = path.join(appDir, "mmgis");
   const extDir = path.join(appDir, "ext");
   const missionDir = path.join(appDir, "mission");
@@ -116,7 +116,7 @@ function createServer({ appDir, getKey, getBearer }) {
         return forward(next, m, reqHeaders, res, m === "GET" ? null : body, hops + 1, extra);
       }
       const out = {};
-      for (const h of ["content-type", "content-length", "content-range", "accept-ranges", "content-disposition", "etag", "last-modified"]) {
+      for (const h of ["content-type", "content-length", "content-encoding", "content-range", "accept-ranges", "content-disposition", "etag", "last-modified"]) {
         if (r.headers[h]) out[h] = r.headers[h];
       }
       out["Cache-Control"] = "no-store";
@@ -143,6 +143,15 @@ function createServer({ appDir, getKey, getBearer }) {
   const server = http.createServer(async (req, res) => {
     let u;
     try { u = new URL(req.url, "http://127.0.0.1"); } catch { return send(res, 400, "bad request", "text/plain"); }
+    // The local MMGIS page (another port on this PC) reads NexSat feeds from here as ordinary layer addresses. Only
+    // that one origin is allowed to; any other web page gets no permission to read the answers.
+    const origin = req.headers.origin;
+    if (origin && allowOrigin && allowOrigin() && origin === allowOrigin()) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Headers", "Range, Content-Type, Accept");
+      if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
+    }
     let p;
     try { p = decodeURIComponent(u.pathname); } catch { p = u.pathname; }
     try {
@@ -182,8 +191,10 @@ function createServer({ appDir, getKey, getBearer }) {
     registerFile,
     listen() {
       return new Promise((resolve, reject) => {
-        server.once("error", reject);
-        server.listen(0, "127.0.0.1", () => resolve(server.address().port));
+        // A fixed port keeps feed addresses saved in a map valid from one start to the next; a free one is the fallback.
+        const any = () => { server.once("error", reject); server.listen(0, "127.0.0.1", () => resolve(server.address().port)); };
+        server.once("error", any);
+        server.listen(47833, "127.0.0.1", () => { server.removeListener("error", any); resolve(server.address().port); });
       });
     },
     close() { server.close(); },

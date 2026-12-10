@@ -6,7 +6,7 @@ import os
 BASE = "mmgis-plugin/nexsat/tools"
 TOOLS = [
     ("NexSatFiles", "folder-open-outline", 2001, "NexSat files and reports", ["files", "reports"],
-     "Open local GeoTIFF, GeoJSON, CSV, GPX, KML, RTZ and PDF files as map layers and reports."),
+     "Add layers from basemaps, NASA daily imagery, NexSat and public feeds or an address, and open local GeoTIFF, GeoJSON, CSV, GPX, KML, RTZ and PDF files."),
     ("NexSatRaster", "image-filter-hdr", 2002, "NexSat raster analysis", ["raster"],
      "Band picker, stretch, histogram, pixel inspector, NDVI, NDWI, EVI and band formulas for GeoTIFF and COG layers."),
     ("NexSatCatalogue", "satellite-variant", 2003, "NexSat catalogue", ["stac"],
