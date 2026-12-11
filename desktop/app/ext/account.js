@@ -66,6 +66,7 @@
 
   // ------------------------------------------------------------------------------------------ signed out: the dialog
   function openDialog(first) {
+    first = first || "login";
     const old = $("#nx-acc");
     if (old) old.remove();
     const m = NX.el(`<div class="nx-modal-back" id="nx-acc"><div class="nx-modal nx-acc" role="dialog" aria-modal="true" aria-label="NexSat account">
@@ -188,7 +189,7 @@
     });
     m.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
     document.body.appendChild(m);
-    show(first || "login");
+    show(first);
     return m;
   }
 
@@ -250,6 +251,16 @@
     NX.toast("Signed out. NexSat needs the licence rules accepted to use an account.", "warn", 7000);
   }
   NX.checkTerms = checkTerms;
+  // Started with --signup-email=...: open Sign up with name, email and organisation filled in. The password is typed
+  // by the person.
+  if (D) setTimeout(async () => {
+    const p = (await D.info()).prefill, st = await D.keyStatus();
+    if (!p || st.user || st.signedIn) return;
+    lastEmail = p.email;
+    const m = openDialog("signup"), f = m.querySelector('[data-f="signup"]');
+    f.name.value = p.name; f.email.value = p.email; f.org.value = p.org;
+    setTimeout(() => f.pw.focus(), 60);
+  }, 2500);
   if (D) {
     D.on("key:changed", () => checkTerms());
     setTimeout(checkTerms, 4000); // a sign-in restored at start

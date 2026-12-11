@@ -4,7 +4,70 @@
   "use strict";
   const NX = window.NX;
   NX.smoke = {
+    // --account-test: a person has signed in already; check what the app did with that sign-in, then sign out.
+    async account(cfg) {
+      const D = NX.desktop, out = { started: new Date().toISOString(), kind: "account", steps: [] };
+      const step = async (name, fn) => {
+        try { out.steps.push({ name, ok: true, detail: await fn() }); } catch (e) { out.steps.push({ name, ok: false, error: String(e && e.message || e) }); }
+        await D.smoke.write("account-results.json", JSON.stringify(out, null, 2));
+      };
+      let st = null;
+      for (let i = 0; i < 40 && !(st && st.user && st.signedIn); i++) { await NX.sleep(1000); st = await D.keyStatus(); }
+      await step("signed in with an account, key received", async () => {
+        if (!st.user) throw new Error("no account is signed in on this profile");
+        if (!st.signedIn) throw new Error("signed in, but no access key was received");
+        if (!/^.{0,6}[*.\u2022]+.{0,6}$/.test(st.masked) && st.masked.length > 16) throw new Error("the key shown is not masked");
+        return { email: st.user.email.replace(/^(.).*(@.*)$/, "$1***$2"), plan: st.plan, masked: st.masked, verified: st.verified };
+      });
+      await step("key stored encrypted, sign-in stored", async () => {
+        const f = await D.smoke.accountFacts();
+        if (!f.keyFile || f.keyFilePlain) throw new Error("the key file is missing or holds the key in plain text");
+        if (!f.keyMatchesStored) throw new Error("the stored key does not decrypt to the key in use");
+        return f;
+      });
+      await step("account panel shows plan and masked key", async () => {
+        NX.accountDialog();
+        await NX.sleep(800);
+        const m = document.querySelector(".nx-modal");
+        if (!m) throw new Error("the account panel did not open");
+        const t = m.innerText, rows = [...m.querySelectorAll(".nx-acc-row")].map((r) => r.innerText.replace(/\s+/g, " ").trim());
+        if (!/Plan/.test(t) || !m.querySelector("[data-copy]") || !/Sign out/.test(t)) throw new Error("plan, Copy key or Sign out is missing");
+        await D.smoke.shot("account-panel.png");
+        [...m.querySelectorAll("button")].find((b) => b.textContent === "Close").click();
+        return { rows };
+      });
+      await step("keyed NexSat request succeeds", async () => {
+        const r = await NX.fetchJson(NX.u("nexsat-api/api/collections"));
+        const a = await NX.fetchJson(NX.u("nexsat-api/api/account"));
+        if (!st.plan || (a.plan_name || a.plan) !== st.plan) throw new Error("the account answer does not match the signed-in plan");
+        return { collections: r.length, plan: a.plan_name || a.plan };
+      });
+      await step("licence status accepted", async () => {
+        const t = await D.account.terms();
+        if (!t) throw new Error("the server did not answer the licence status");
+        if (!t.accepted) throw new Error("licence version " + t.version + " is not recorded as accepted for this account");
+        return t;
+      });
+      await step("nothing secret in the logs", async () => {
+        const f = await D.smoke.accountFacts();
+        if (f.keyInLogs || f.tokenInLogs) throw new Error("a key or token was found in a log file");
+        return { keyInLogs: f.keyInLogs, tokenInLogs: f.tokenInLogs };
+      });
+      await step("sign out clears the key", async () => {
+        const after = await D.clearKey();
+        const f = await D.smoke.accountFacts();
+        if (after.user || after.signedIn || f.keyInMemory || f.keyFile || f.signInFile) throw new Error("something was left after sign out: " + JSON.stringify(f));
+        let status = 0;
+        try { await NX.fetchJson(NX.u("nexsat-api/api/sar/ships"), { method: "POST", body: JSON.stringify({ bbox: [74.86, 24.46, 74.88, 24.48] }) }); } catch (e) { status = e.status || 0; }
+        if (status !== 401) throw new Error("a server tool answered HTTP " + status + " after sign out");
+        return { signedOut: true, serverToolAfter: status };
+      });
+      out.ok = out.steps.every((s) => s.ok);
+      await D.smoke.write("account-results.json", JSON.stringify(out, null, 2));
+      D.smoke.done(out.ok ? 0 : 1);
+    },
     async run(cfg) {
+      if (cfg && cfg.account) return NX.smoke.account(cfg);
       setTimeout(() => { NX.desktop.smoke.write("timeout.txt", "self test exceeded 5 minutes"); NX.desktop.smoke.done(3); }, 300000);
       const D = NX.desktop, out = { started: new Date().toISOString(), steps: [] };
       const step = async (name, fn) => {

@@ -46,5 +46,6 @@ if (trusted) contextBridge.exposeInMainWorld("nexsatDesktop", {
     write: (name, text) => ipcRenderer.invoke("smoke:write", { name, text }),
     shot: (name) => ipcRenderer.invoke("smoke:shot", name),
     done: (code) => ipcRenderer.invoke("smoke:done", code),
+    accountFacts: () => ipcRenderer.invoke("smoke:account-facts"),
   },
 });

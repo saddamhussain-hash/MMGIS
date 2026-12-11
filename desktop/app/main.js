@@ -41,7 +41,13 @@ let notice = "";                  // one-off message for the panel, e.g. why the
 protocol.registerSchemesAsPrivileged([{ scheme: "nexsat", privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, bypassCSP: true } }]);
 
 const smokeArg = process.argv.find((a) => a.startsWith("--smoke-test"));
-const SMOKE_DIR = smokeArg ? (smokeArg.split("=")[1] || path.join(app.getPath("temp"), "nexsat-smoke")) : null;
+// --account-test=<folder>: checks a signed-in account (key received and encrypted, keyed request, licence status,
+// logs) and then signs out. Run after a person has signed in; it never signs in itself.
+const accountArg = process.argv.find((a) => a.startsWith("--account-test="));
+// --signup-name= --signup-email= --signup-org=: open the Sign up form with these filled in (never a password).
+const flag = (n) => { const a = process.argv.find((x) => x.startsWith("--" + n + "=")); return a ? a.slice(n.length + 3).slice(0, 160) : ""; };
+const PREFILL = flag("signup-email") ? { name: flag("signup-name"), email: flag("signup-email"), org: flag("signup-org") } : null;
+const SMOKE_DIR = accountArg ? accountArg.split("=")[1] : smokeArg ? (smokeArg.split("=")[1] || path.join(app.getPath("temp"), "nexsat-smoke")) : null;
 
 // ------------------------------------------------------------------------------------------------ access key storage
 function keyFile() { return path.join(app.getPath("userData"), "access-key.bin"); }
@@ -562,6 +568,7 @@ ipcMain.handle("key:clear", async () => {
 });
 
 ipcMain.handle("app:info", () => ({
+  prefill: PREFILL,
   version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome,
   mmgis: (() => { try { return fs.readFileSync(path.join(APP_DIR, "mmgis", "MMGIS_VERSION.txt"), "utf8").trim(); } catch { return "unknown"; } })(),
 }));
@@ -569,7 +576,22 @@ ipcMain.handle("app:info", () => ({
 ipcMain.handle("app:open-external", (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
 ipcMain.handle("app:pending-files", () => openFiles(pendingFiles.splice(0)));
 ipcMain.handle("app:notice", () => { const n = notice; notice = ""; return n; });
-ipcMain.handle("smoke:config", () => (SMOKE_DIR ? { dir: SMOKE_DIR } : null));
+ipcMain.handle("smoke:config", () => (SMOKE_DIR ? { dir: SMOKE_DIR, account: !!accountArg } : null));
+// Facts only the main process can see, for the account test. Says whether secrets are in files; never returns them.
+ipcMain.handle("smoke:account-facts", () => {
+  if (!accountArg) return null;
+  const read = (f) => { try { return fs.readFileSync(f); } catch { return null; } };
+  const keyBytes = read(keyFile()), logDir = path.join(app.getPath("userData"), "logs");
+  let logText = "";
+  try { for (const f of fs.readdirSync(logDir)) logText += fs.readFileSync(path.join(logDir, f), "latin1"); } catch { /* no logs */ }
+  const stack = path.join(app.getPath("userData"), "local-mmgis", "logs");
+  try { for (const f of fs.readdirSync(stack)) logText += fs.readFileSync(path.join(stack, f), "latin1"); } catch { /* none */ }
+  return {
+    keyInMemory: !!accessKey, keyFile: !!keyBytes, keyFilePlain: !!(keyBytes && accessKey && keyBytes.includes(Buffer.from(accessKey))),
+    keyMatchesStored: !!(accessKey && loadKey() === accessKey), signInFile: fs.existsSync(path.join(app.getPath("userData"), "account.bin")),
+    keyInLogs: !!(accessKey && logText.includes(accessKey)), tokenInLogs: /eyJ[A-Za-z0-9_-]{20,}\.eyJ/.test(logText),
+  };
+});
 
 ipcMain.handle("smoke:write", (_e, { name, text }) => {
   if (!SMOKE_DIR) return false;
@@ -663,7 +685,7 @@ async function localSelfTest(code) {
 
 ipcMain.handle("smoke:done", (_e, code) => {
   const finish = (c) => setTimeout(() => app.exit(c || 0), 300);
-  if (SMOKE_DIR && showing === "local" && stackInfo) localSelfTest(code).then(finish, (e) => { log.error("local self test failed:", e.message); finish(1); });
+  if (SMOKE_DIR && !accountArg && showing === "local" && stackInfo) localSelfTest(code).then(finish, (e) => { log.error("local self test failed:", e.message); finish(1); });
   else finish(code);
 });
 
