@@ -186,3 +186,14 @@ saved into the mission through MMGIS's `addLayer` route, so it is there on the n
   own folder, so the map is not empty without internet.
 - MMGIS's `API` folder is copied (not linked) into the working folder in the user's profile, because MMGIS writes its
   log files there and an all-users install under Program Files is read-only.
+
+## Account in the app (since 0.5.1)
+
+`app/ext/account.js` is the dialog (Sign up, Log in, Forgot password, verify, first password) and `app/auth.js` makes
+the same Amazon Cognito calls as the web platform (SignUp, ConfirmSignUp, ResendConfirmationCode, ForgotPassword,
+ConfirmForgotPassword, InitiateAuth, RespondToAuthChallenge) from the main process. Sign-up requires the licence
+checkbox and records acceptance with `POST api/terms/accept`. After log in the main process calls `GET api/me` with the
+bearer token; the returned personal key is stored with safeStorage and attached to NexSat requests by the helper
+server. The page never receives the key: the panel shows a masked form, and Copy key writes it to the clipboard from
+the main process and clears it after a minute. `GET api/terms` is checked after sign-in; if the current version is not
+accepted the person accepts or is signed out. Passwords, codes, tokens and keys are not logged.

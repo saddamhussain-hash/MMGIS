@@ -112,3 +112,34 @@ body.nx-embed #nx-panel { display: none; }
 body.nx-embed .nexsatToolHost #nx-panel { display: flex; position: relative; inset: auto; width: 100%; height: 100%; transform: none; box-shadow: none; z-index: auto; }
 body.nx-embed #nx-table { right: 0; }
 body.nx-embed .nexsatToolHost #nx-head { padding-right: 40px; } /* room for MMGIS's own close button */
+
+/* account dialog */
+.nx-acc { width: min(440px, 92vw); }
+.nx-acc-tabs { display: flex; align-items: stretch; border-bottom: 1px solid var(--nx-line); }
+.nx-acc-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--nx-mut); padding: 12px 14px; font-size: 13.5px; cursor: pointer; }
+.nx-acc-tabs button:hover { color: var(--nx-fg); }
+.nx-acc-tabs button.nx-on { color: var(--nx-fg); border-bottom-color: var(--nx-acc); font-weight: 600; }
+.nx-acc-tabs button:focus-visible, .nx-acc a:focus-visible { outline: 2px solid var(--nx-acc); outline-offset: -2px; }
+.nx-acc-tabs .nx-acc-x { margin-left: auto; font-size: 20px; line-height: 1; padding: 8px 14px; }
+.nx-acc h3 { margin: 4px 0 4px; font-size: 17px; font-weight: 600; }
+.nx-acc form { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.nx-acc label { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--nx-mut); }
+.nx-acc .nx-input { padding: 8px 9px; font-size: 13.5px; }
+.nx-acc .nx-input:focus { outline: none; border-color: var(--nx-acc); }
+.nx-acc label.nx-acc-chk { flex-direction: row; align-items: flex-start; gap: 8px; color: var(--nx-fg); font-size: 13px; }
+.nx-acc label.nx-acc-chk input { margin-top: 3px; }
+.nx-acc-go { padding: 9px 12px; font-size: 13.5px; }
+.nx-acc-sep { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--nx-line); }
+.nx-acc-msg { min-height: 18px; margin: 10px 0 0; font-size: 12.5px; }
+.nx-acc-err { color: var(--nx-err); } .nx-acc-ok { color: var(--nx-ok); }
+.nx-acc-foot { margin: 8px 0 0; }
+.nx-acc-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--nx-line); }
+.nx-acc-row span { color: var(--nx-mut); width: 90px; } .nx-acc-row b { flex: 1; font-family: Consolas, monospace; font-weight: 500; }
+.nx-acc, .nx-acc button, .nx-acc input { font-size: 13px; font-family: "Segoe UI", system-ui, sans-serif; }
+.nx-acc .nx-modal-b { max-height: 84vh; padding: 12px 18px 14px; }
+.nx-acc p { margin: 4px 0; }
+.nx-acc form { gap: 8px; margin-top: 8px; }
+.nx-acc .nx-input { padding: 6px 8px; font-size: 13px; }
+.nx-acc-tabs button { padding: 10px 14px; font-size: 13px; }
+.nx-acc h3 { font-size: 16px; margin: 2px 0; }
+.nx-acc-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

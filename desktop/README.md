@@ -14,6 +14,14 @@ another MMGIS address.
 Installer: `dist/NexSat-Desktop-Setup-<version>.exe` (per-user NSIS installer, **not code-signed yet**, so Windows
 SmartScreen shows "unknown publisher": choose More info > Run anyway).
 
+## Account and access key (0.5.1)
+
+Sign up, verify your email and log in inside the app (Sign in button on the NexSat panel). After log in the app asks
+the NexSat server for your own access key and stores it encrypted for your Windows user; you never type or paste it.
+The account panel shows your plan and a masked key, with Copy key (cleared from the clipboard after a minute) and Sign
+out. Forgot password and the licence acceptance step work as on the web platform. Pasting a key remains as an advanced
+option under Log in.
+
 ## NexSat look and the layer browser (0.5.0)
 
 The app opens on a map called NexSat, with NexSat's name, logo and colours. Open the NexSat Files tool and its first

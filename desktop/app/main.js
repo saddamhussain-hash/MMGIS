@@ -20,7 +20,7 @@ const HOSTED_URL = process.env.NEXSAT_MMGIS_URL || "https://mmgis.rurtech.ai/?mi
 const HOSTED_ORIGIN = new URL(HOSTED_URL).origin;
 const CHANNEL = "nexsat://app/"; // how the hosted page reaches the local server (see registerChannel)
 const PANEL_FILES = ["vendor/geotiff.js", "vendor/proj4.js", "vendor/epsg.js", "vendor/papaparse.min.js", "vendor/togeojson.umd.js",
-  "core.js", "raster.js", "stac.js", "vector.js", "tools.js", "layers.js", "smoke.js"];
+  "core.js", "raster.js", "stac.js", "vector.js", "tools.js", "layers.js", "account.js", "smoke.js"];
 const OPENABLE = ["tif", "tiff", "geojson", "json", "csv", "gpx", "kml", "rtz", "pdf"];
 
 let mainWin = null;
@@ -475,10 +475,81 @@ ipcMain.handle("key:set", async (_e, k) => {
 ipcMain.handle("account:login", async (_e, { email, password }) => {
   if (!email || !password) return { ok: false, reason: "Enter your email and password." };
   try { await auth.login(email, password); }
-  catch (e) { log.info("account sign-in refused:", e.code || "error"); return { ok: false, reason: e.message }; }
+  catch (e) { log.info("account sign-in refused:", e.code || "error"); return { ok: false, code: e.code || null, reason: e.message }; }
   const r = await adoptAccount();
   log.info("account signed in", r.ok ? "and access key received" : "(access key not received yet)");
   return { ok: true, status: keyStatus(), note: r.ok ? null : r.reason };
+});
+
+// Account creation and recovery in the app. Passwords and codes pass through to the sign-in service and are never
+// stored or logged; only the outcome is logged.
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function postJson(url, body, headers = {}) {
+  return new Promise((resolve) => {
+    const data = Buffer.from(JSON.stringify(body));
+    const req = https.request(url, { method: "POST", timeout: 20000,
+      headers: { "User-Agent": "NexSat-Desktop/0.1", "Content-Type": "application/json", "Content-Length": data.length, ...headers } }, (r) => {
+      const chunks = [];
+      r.on("data", (c) => chunks.push(c));
+      r.on("end", () => { let j = null; try { j = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { /* not json */ } resolve({ status: r.statusCode, body: j }); });
+    });
+    req.on("timeout", () => req.destroy(new Error("timeout")));
+    req.on("error", (e) => resolve({ status: 0, error: e.code || e.message }));
+    req.end(data);
+  });
+}
+const attempt = async (what, fn) => {
+  try { const r = await fn(); log.info("account:", what, "ok"); return { ok: true, ...(r || {}) }; }
+  catch (e) { log.info("account:", what, "refused:", e.code || "error"); return { ok: false, code: e.code || null, reason: e.message }; }
+};
+
+ipcMain.handle("account:signup", async (_e, { name, email, org, password, accepted }) => {
+  email = String(email || "").trim();
+  if (!String(name || "").trim() || !EMAIL.test(email) || !password) return { ok: false, reason: "Enter your name, a valid email and a password." };
+  if (!accepted) return { ok: false, reason: "Please accept the data licences and commercial use rules to create an account." };
+  const r = await attempt("sign-up", async () => auth.signup(name, email, org, password));
+  if (r.ok) {
+    // The same record the web sign-up leaves: who accepted which version of the licence rules, and where.
+    const t = await postJson(new URL("api/terms/accept", NEXSAT_BASE).toString(), { email, where: "signup-desktop" });
+    if (t.status !== 200) log.warn("licence acceptance was not recorded at sign-up", t.status || t.error);
+  }
+  return r;
+});
+ipcMain.handle("account:confirm", (_e, { email, code }) => attempt("email verification", async () => { await auth.confirm(email, code); }));
+ipcMain.handle("account:resend", (_e, email) => attempt("resend verification", async () => { await auth.resend(email); }));
+ipcMain.handle("account:forgot", (_e, email) => attempt("password reset request", async () => { await auth.forgot(email); }));
+ipcMain.handle("account:reset", (_e, { email, code, password }) => attempt("password reset", async () => { await auth.reset(email, code, password); }));
+ipcMain.handle("account:newpw", async (_e, password) => {
+  const r = await attempt("first password", async () => { await auth.newPassword(password); });
+  if (!r.ok) return r;
+  const a = await adoptAccount();
+  return { ok: true, status: keyStatus(), note: a.ok ? null : a.reason };
+});
+
+// Has this person accepted the current data licence rules? null when the server cannot say.
+ipcMain.handle("terms:status", async () => {
+  const bearer = auth ? await auth.bearer() : "";
+  if (!bearer) return null;
+  const r = await getJson(new URL("api/terms", NEXSAT_BASE).toString(), { Authorization: "Bearer " + bearer });
+  return r.status === 200 && r.body ? { version: r.body.version || "", accepted: !!r.body.accepted } : null;
+});
+ipcMain.handle("terms:accept", async () => {
+  const bearer = auth ? await auth.bearer() : "";
+  if (!bearer) return { ok: false, reason: "Not signed in." };
+  const r = await postJson(new URL("api/terms/accept", NEXSAT_BASE).toString(), { where: "desktop" }, { Authorization: "Bearer " + bearer });
+  log.info("licence rules", r.status === 200 ? "accepted" : "acceptance not recorded");
+  return r.status === 200 ? { ok: true } : { ok: false, reason: "NexSat is unavailable right now. Please try again." };
+});
+
+// Copy key: the key goes from the main process to the clipboard; the page never holds it. Cleared again after a minute
+// if it is still there.
+ipcMain.handle("key:copy", () => {
+  if (!accessKey) return { ok: false, reason: "There is no access key yet." };
+  const k = accessKey;
+  clipboard.writeText(k);
+  setTimeout(() => { try { if (clipboard.readText() === k) clipboard.clear(); } catch { /* clipboard busy */ } }, 60000);
+  log.info("access key copied to the clipboard");
+  return { ok: true };
 });
 
 ipcMain.handle("key:clear", async () => {

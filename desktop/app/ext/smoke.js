@@ -134,6 +134,37 @@
         if (!!before.user !== !!after.user) throw new Error("a refused sign-in changed the signed-in state");
         return { refused: true, reason: r.reason };
       });
+      await step("account dialog: sign up, verify, log in, forgot password", async () => {
+        if (NX.account && (NX.account.user || NX.account.signedIn)) return { skipped: "an account or key is signed in on this PC" };
+        await NX.accountDialog("signup");
+        const m = document.querySelector("#nx-acc");
+        if (!m) throw new Error("the account dialog did not open");
+        const tabs = [...m.querySelectorAll(".nx-acc-tabs [data-go]")].map((b) => b.textContent.trim());
+        if (tabs.join("|") !== "Sign up|Log in|Forgot password") throw new Error("tabs are " + tabs.join("|"));
+        const f = m.querySelector('[data-f="signup"]');
+        if (!f || !f.terms || !f.org || !f.pw) throw new Error("the sign-up form is incomplete");
+        await new Promise((r) => setTimeout(r, 600));
+        const go = f.querySelector(".nx-acc-go").getBoundingClientRect(), box = m.querySelector(".nx-modal-b");
+        const fits = go.bottom <= innerHeight && box.scrollHeight <= box.clientHeight + 1;
+        if (!fits && innerHeight >= 700) throw new Error("the Create account button is not visible without scrolling");
+        await shot("15-account-signup.png");
+        // Nothing below creates an account: each request is one the app or the sign-in service must refuse.
+        const noTerms = await D.account.signup({ name: "Self Test", email: "selftest@nexsat-desktop.invalid", org: "", password: "Abcdef12", accepted: false });
+        if (noTerms.ok) throw new Error("sign-up went ahead without the licence being accepted");
+        const badCode = await D.account.confirm("selftest@nexsat-desktop.invalid", "000000");
+        if (badCode.ok) throw new Error("a wrong verification code was accepted");
+        if (/unavailable/i.test(badCode.reason || "")) throw new Error("the sign-in service was not reached: " + badCode.reason);
+        const noKey = await D.account.copyKey();
+        if (noKey.ok) throw new Error("Copy key worked with no key");
+        if ((await D.account.terms()) !== null) throw new Error("licence status was answered while signed out");
+        m.querySelector('.nx-acc-tabs [data-go="forgot"]').click();
+        if (!m.querySelector('[data-f="forgot"]')) throw new Error("the forgot password view did not open");
+        m.querySelector('.nx-acc-tabs [data-go="login"]').click();
+        if (!m.querySelector('[data-f="login"]') || !m.querySelector('[data-f="key"]')) throw new Error("the log in view is incomplete");
+        await shot("16-account-login.png");
+        m.remove();
+        return { tabs, fits, window: innerWidth + "x" + innerHeight, withoutTerms: noTerms.reason, wrongCode: badCode.code };
+      });
       await step("server tools refuse when signed out", async () => {
         if (NX.account && NX.account.user) return { skipped: "an account is signed in on this PC" };
         let status = 0, detail = "";

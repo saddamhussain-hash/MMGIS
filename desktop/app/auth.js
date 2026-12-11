@@ -15,7 +15,13 @@ const MESSAGES = {
   NotAuthorizedException: "Wrong email or password.",
   UserNotFoundException: "Wrong email or password.",
   UserNotConfirmedException: "Please verify your email first: open the link NexSat sent you.",
-  PasswordResetRequiredException: "This account needs a new password. Reset it on the NexSat web platform, then sign in here.",
+  PasswordResetRequiredException: "This account needs a new password. Use Forgot password to choose one.",
+  UsernameExistsException: "An account with this email already exists. Log in instead.",
+  InvalidPasswordException: "The password needs at least 8 characters, with an upper-case letter, a lower-case letter and a number.",
+  InvalidParameterException: "Please check what you entered and try again.",
+  CodeMismatchException: "That code is not right. Check the email and try again.",
+  ExpiredCodeException: "That code has expired. Ask for a new one.",
+  CodeDeliveryFailureException: "The email could not be sent. Check the address and try again.",
   LimitExceededException: "Too many attempts. Please wait a few minutes and try again.",
   TooManyRequestsException: "Too many attempts. Please wait a few minutes and try again.",
   TooManyFailedAttemptsException: "Too many attempts. Please wait a few minutes and try again.",
@@ -52,6 +58,7 @@ function claims(idToken) {
 
 function create(file) {
   let session = null; // { id, exp, refresh, email, name, admin }
+  let pendingChallenge = null; // { email, session } while a first sign-in password change is open; never leaves this process
 
   function remember(result, refresh) {
     const a = result.AuthenticationResult;
@@ -91,9 +98,37 @@ function create(file) {
 
     async login(email, password) {
       const r = await cognito("InitiateAuth", { AuthFlow: "USER_PASSWORD_AUTH", ClientId: CLIENT, AuthParameters: { USERNAME: String(email).trim(), PASSWORD: String(password) } });
-      if (r.ChallengeName === "NEW_PASSWORD_REQUIRED") throw new Error("This account still has its temporary password. Sign in once on the NexSat web platform to choose your own password, then sign in here.");
+      if (r.ChallengeName === "NEW_PASSWORD_REQUIRED") {
+        // An account an administrator created: the person chooses their own password before the first sign-in.
+        pendingChallenge = { email: String(email).trim(), session: r.Session };
+        const e = new Error("Choose your own password to finish signing in."); e.code = "NewPasswordRequired"; throw e;
+      }
       if (r.ChallengeName) throw new Error("This account needs extra sign-in steps the desktop app does not support yet. Please contact support.");
       return remember(r);
+    },
+
+    async newPassword(password) {
+      if (!pendingChallenge) throw new Error("Log in again first.");
+      const p = pendingChallenge;
+      const r = await cognito("RespondToAuthChallenge", { ClientId: CLIENT, ChallengeName: "NEW_PASSWORD_REQUIRED", Session: p.session,
+        ChallengeResponses: { USERNAME: p.email, NEW_PASSWORD: String(password) } });
+      if (r.ChallengeName) throw new Error("This account needs extra sign-in steps the desktop app does not support yet. Please contact support.");
+      pendingChallenge = null;
+      return remember(r);
+    },
+
+    // Account creation, the same calls the web platform makes. Cognito emails the verification link or code itself.
+    async signup(name, email, org, password) {
+      const attrs = [{ Name: "email", Value: String(email).trim() }, { Name: "name", Value: String(name).trim() }];
+      if (org && String(org).trim()) attrs.push({ Name: "custom:organisation", Value: String(org).trim() });
+      const r = await cognito("SignUp", { ClientId: CLIENT, Username: String(email).trim(), Password: String(password), UserAttributes: attrs });
+      return { confirmed: !!r.UserConfirmed, medium: (r.CodeDeliveryDetails || {}).DeliveryMedium || "EMAIL" };
+    },
+    confirm(email, code) { return cognito("ConfirmSignUp", { ClientId: CLIENT, Username: String(email).trim(), ConfirmationCode: String(code).trim() }); },
+    resend(email) { return cognito("ResendConfirmationCode", { ClientId: CLIENT, Username: String(email).trim() }); },
+    forgot(email) { return cognito("ForgotPassword", { ClientId: CLIENT, Username: String(email).trim() }); },
+    reset(email, code, password) {
+      return cognito("ConfirmForgotPassword", { ClientId: CLIENT, Username: String(email).trim(), ConfirmationCode: String(code).trim(), Password: String(password) });
     },
 
     // A valid ID token for "Authorization: Bearer", refreshed when close to expiry; "" when signed out.

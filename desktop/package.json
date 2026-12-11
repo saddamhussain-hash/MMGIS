@@ -1,7 +1,7 @@
 {
   "name": "nexsat-desktop",
   "productName": "NexSat Desktop",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "NexSat Desktop: the full MMGIS (server, PostGIS, Configure) on a Windows PC, with NexSat satellite tools as MMGIS tools",
   "author": "RurTech",
   "license": "Apache-2.0",
